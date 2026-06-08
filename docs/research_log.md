@@ -665,3 +665,29 @@ return, and it improves both 5-day and 10-day total return while keeping zero-tr
 It does not eliminate the small 5-day losing period, so the stability caveat remains. The `price
 change >= 1.2` variant is a useful robustness fallback because it removes the losing 5-day period,
 but it sacrifices return and reintroduces one 5-day zero-trade period.
+
+### Expanded Portfolio Subset Tradeoff
+
+After the ADA OI-threshold promotion, the highest-return full portfolio remains:
+
+```text
+XRP + SOL + ETH + ADA + LINK
+```
+
+If the ranking is constrained to 5-day subsets with no negative period, the best subset is:
+
+```text
+XRP + SOL + ETH + LINK
+```
+
+Comparison:
+
+| Candidate | 5d Return | 5d Positive Periods | 5d Zero-Trade Periods | 5d Worst Period | 10d Return | 10d Positive Periods | 10d Trades |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| XRP + SOL + ETH + ADA + LINK | 27.8369% | 5 / 6 | 0 | -0.3433% | 54.0514% | 3 / 3 | 51 |
+| XRP + SOL + ETH + LINK | 22.5469% | 5 / 6 | 1 | 0.0000% | 37.4193% | 3 / 3 | 39 |
+
+Decision: keep the full expanded portfolio as the return leader. The ADA-free subset is useful as a
+stability fallback, but it sacrifices too much 10-day return and reintroduces a 5-day zero-trade
+window. The next improvement should target the single ADA losing trade more precisely rather than
+dropping ADA wholesale.
