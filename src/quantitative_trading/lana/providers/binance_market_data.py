@@ -79,22 +79,29 @@ def fetch_market_frame(
     start_ms: int,
     end_ms: int,
     client: BinanceFuturesMarketDataClient | None = None,
+    page_limit: int = 500,
 ) -> pd.DataFrame:
     """Fetch and merge klines with open-interest value history."""
 
     active_client = client or BinanceFuturesMarketDataClient()
-    klines = active_client.fetch_klines(
-        symbol,
+    interval_ms = interval_to_ms(interval)
+    klines = _fetch_all_klines(
+        active_client,
+        symbol=symbol,
         interval=interval,
         start_ms=start_ms,
         end_ms=end_ms,
+        page_limit=page_limit,
+        interval_ms=interval_ms,
     )
-    active_client.throttle()
-    oi_rows = active_client.fetch_open_interest_history(
-        symbol,
+    oi_rows = _fetch_all_open_interest(
+        active_client,
+        symbol=symbol,
         period=interval,
         start_ms=start_ms,
         end_ms=end_ms,
+        page_limit=page_limit,
+        interval_ms=interval_ms,
     )
     kline_frame = parse_klines(symbol, klines)
     oi_frame = parse_open_interest_history(oi_rows)
@@ -102,6 +109,72 @@ def fetch_market_frame(
     merged["open_interest_value"] = merged["open_interest_value"].ffill().bfill()
     merged["open_interest"] = merged["open_interest"].ffill().bfill()
     return merged.dropna(subset=["open_interest_value"])
+
+
+def _fetch_all_klines(
+    client: BinanceFuturesMarketDataClient,
+    *,
+    symbol: str,
+    interval: str,
+    start_ms: int,
+    end_ms: int,
+    page_limit: int,
+    interval_ms: int,
+) -> list[list[object]]:
+    rows: list[list[object]] = []
+    cursor = start_ms
+    while cursor < end_ms:
+        page_end_ms = min(end_ms, cursor + interval_ms * page_limit)
+        page = client.fetch_klines(
+            symbol,
+            interval=interval,
+            start_ms=cursor,
+            end_ms=page_end_ms,
+            limit=page_limit,
+        )
+        if not page:
+            break
+        rows.extend(page)
+        last_open_time = int(page[-1][0])
+        next_cursor = last_open_time + interval_ms
+        if next_cursor <= cursor or len(page) < page_limit:
+            break
+        cursor = next_cursor
+        client.throttle()
+    return rows
+
+
+def _fetch_all_open_interest(
+    client: BinanceFuturesMarketDataClient,
+    *,
+    symbol: str,
+    period: str,
+    start_ms: int,
+    end_ms: int,
+    page_limit: int,
+    interval_ms: int,
+) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    cursor = start_ms
+    while cursor < end_ms:
+        page_end_ms = min(end_ms, cursor + interval_ms * page_limit)
+        page = client.fetch_open_interest_history(
+            symbol,
+            period=period,
+            start_ms=cursor,
+            end_ms=page_end_ms,
+            limit=page_limit,
+        )
+        if not page:
+            break
+        rows.extend(page)
+        last_timestamp = int(page[-1]["timestamp"])
+        next_cursor = last_timestamp + interval_ms
+        if next_cursor <= cursor or len(page) < page_limit:
+            break
+        cursor = next_cursor
+        client.throttle()
+    return rows
 
 
 def parse_klines(symbol: str, payload: list[list[object]]) -> pd.DataFrame:
@@ -149,6 +222,25 @@ def parse_open_interest_history(payload: list[dict[str, str]]) -> pd.DataFrame:
 def to_binance_symbol(symbol: str) -> str:
     pair = normalize_symbol(symbol).split(":", maxsplit=1)[0]
     return pair.replace("/", "")
+
+
+def interval_to_ms(interval: str) -> int:
+    units = {
+        "m": 60_000,
+        "h": 60 * 60_000,
+        "d": 24 * 60 * 60_000,
+        "w": 7 * 24 * 60 * 60_000,
+    }
+    unit = interval[-1]
+    if unit not in units:
+        raise ValueError(f"unsupported interval unit: {interval}")
+    try:
+        value = int(interval[:-1])
+    except ValueError as exc:
+        raise ValueError(f"unsupported interval value: {interval}") from exc
+    if value <= 0:
+        raise ValueError(f"interval must be positive: {interval}")
+    return value * units[unit]
 
 
 def _default_fetch_json(url: str) -> list:

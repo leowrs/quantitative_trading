@@ -100,3 +100,47 @@ def test_fetch_market_frame_merges_klines_and_oi() -> None:
 
     assert frame.iloc[0]["symbol"] == "BTC/USDT:USDT"
     assert frame.iloc[0]["open_interest_value"] == 2000.0
+
+
+def test_fetch_market_frame_paginates_klines_and_oi() -> None:
+    calls: list[str] = []
+
+    def fake_fetch_json(url: str) -> list:
+        calls.append(url)
+        if "openInterestHist" in url:
+            if "startTime=1000" in url:
+                return [
+                    {
+                        "sumOpenInterest": "20",
+                        "sumOpenInterestValue": "2000",
+                        "timestamp": "1000",
+                    }
+                ]
+            return [
+                {
+                    "sumOpenInterest": "21",
+                    "sumOpenInterestValue": "2100",
+                    "timestamp": "61000",
+                }
+            ]
+        if "startTime=1000" in url:
+            return [
+                [1000, "100", "110", "95", "108", "10", 60999, "1000", 20, "6", "600", "0"]
+            ]
+        return [[61000, "108", "112", "107", "111", "11", 120999, "1100", 20, "6", "600", "0"]]
+
+    client = BinanceFuturesMarketDataClient(fetch_json=fake_fetch_json)
+
+    frame = fetch_market_frame(
+        "BTC/USDT:USDT",
+        interval="1m",
+        start_ms=1000,
+        end_ms=121000,
+        client=client,
+        page_limit=1,
+    )
+
+    assert len(frame) == 2
+    assert frame.iloc[-1]["open_interest_value"] == 2100.0
+    assert len([call for call in calls if "/fapi/v1/klines" in call]) == 2
+    assert len([call for call in calls if "openInterestHist" in call]) == 2
