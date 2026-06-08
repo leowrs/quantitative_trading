@@ -400,6 +400,7 @@ def test_research_cli_returns_multi_period_validation(
     assert report["period_count"] == 2
     assert report["summary"]["period_count"] == 2
     assert report["summary"]["positive_period_count"] == 2
+    assert report["summary"]["negative_period_count"] == 0
     assert report["summary"]["zero_trade_period_count"] == 0
     assert report["summary"]["nonzero_period_count"] == 2
     assert report["summary"]["positive_nonzero_period_ratio"] == 1.0
@@ -409,6 +410,7 @@ def test_research_cli_returns_multi_period_validation(
     assert report["subset_rankings"][0]["symbols"] == ["AAA/USDT:USDT"]
     assert report["subset_rankings"][0]["period_count"] == 2
     assert report["subset_rankings"][0]["positive_period_count"] == 2
+    assert report["subset_rankings"][0]["negative_period_count"] == 0
     assert report["subset_rankings"][0]["total_return_pct"] == 6.0
     assert report["subset_rankings"][0]["positive_fold_count"] == 4
     assert report["subset_rankings"][0]["fold_count"] == 4
@@ -476,6 +478,7 @@ def test_research_cli_counts_missing_multi_period_subsets(
     assert bbb["observed_period_count"] == 1
     assert bbb["missing_period_count"] == 1
     assert bbb["positive_period_count"] == 1
+    assert bbb["negative_period_count"] == 0
     assert bbb["positive_period_ratio"] == 0.5
     assert bbb["fold_count"] == 4
     assert bbb["observed_fold_count"] == 2
@@ -533,11 +536,13 @@ def test_research_cli_reports_zero_trade_multi_periods(
     report = json.loads(capsys.readouterr().out)
     assert report["summary"]["period_count"] == 2
     assert report["summary"]["positive_period_count"] == 1
+    assert report["summary"]["negative_period_count"] == 0
     assert report["summary"]["zero_trade_period_count"] == 1
     assert report["summary"]["nonzero_period_count"] == 1
     assert report["summary"]["positive_nonzero_period_ratio"] == 1.0
     top_subset = report["subset_rankings"][0]
     assert top_subset["zero_trade_period_count"] == 1
+    assert top_subset["negative_period_count"] == 0
     assert top_subset["nonzero_period_count"] == 1
     assert top_subset["positive_nonzero_period_ratio"] == 1.0
 

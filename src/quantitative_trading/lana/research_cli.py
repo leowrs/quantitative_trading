@@ -622,11 +622,13 @@ def _summarize_period_reports(period_reports: list[dict[str, Any]]) -> dict[str,
         for report in period_reports
     )
     positive_period_count = len([value for value in returns if value > 0])
+    negative_period_count = len([value for value in returns if value < 0])
     zero_trade_period_count = len([count for count in trade_counts if count == 0])
     nonzero_period_count = len(period_reports) - zero_trade_period_count
     return {
         "period_count": len(period_reports),
         "positive_period_count": positive_period_count,
+        "negative_period_count": negative_period_count,
         "positive_period_ratio": positive_period_count / len(period_reports)
         if period_reports
         else 0.0,
@@ -661,6 +663,7 @@ def _summarize_period_subset_rankings(
                     "period_count": period_count,
                     "observed_period_count": 0,
                     "positive_period_count": 0,
+                    "negative_period_count": 0,
                     "zero_trade_period_count": 0,
                     "fold_count": total_fold_count,
                     "observed_fold_count": 0,
@@ -675,6 +678,7 @@ def _summarize_period_subset_rankings(
             worst_return_pct = float(ranking["worst_return_pct"])
             summary["observed_period_count"] += 1
             summary["positive_period_count"] += 1 if total_return_pct > 0 else 0
+            summary["negative_period_count"] += 1 if total_return_pct < 0 else 0
             summary["zero_trade_period_count"] += 1 if int(ranking["trade_count"]) == 0 else 0
             summary["total_return_pct"] += total_return_pct
             summary["period_returns"].append(total_return_pct)
@@ -707,6 +711,7 @@ def _summarize_period_subset_rankings(
                 "observed_period_count": summary["observed_period_count"],
                 "missing_period_count": missing_period_count,
                 "positive_period_count": summary["positive_period_count"],
+                "negative_period_count": summary["negative_period_count"],
                 "positive_period_ratio": summary["positive_period_count"] / period_count
                 if period_count
                 else 0.0,

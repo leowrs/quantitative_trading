@@ -753,3 +753,48 @@ This is the strongest stability evidence so far: the 7-symbol subset is positive
 5-day and 10-day period tested, has no zero-trade periods, and materially improves total return over
 the prior 5-symbol leader. It still needs future out-of-sample validation as Binance public OI
 history advances before being called a stable production strategy.
+
+### Three-Day Stress Validation
+
+The 7-symbol stability leader was retested across ten fixed 3-day periods. This uses shorter
+`window_bars=288` and `step_bars=144` windows, so it is a stricter stress check than the 5-day and
+10-day validation above.
+
+Overall result:
+
+| Metric | Value |
+| --- | ---: |
+| Total Return | 28.2021% |
+| Positive Periods | 8 / 10 |
+| Negative Periods | 2 |
+| Zero-Trade Periods | 0 |
+| Positive Nonzero Period Ratio | 80.0000% |
+| Positive Folds | 8 / 10 |
+| Worst Period Return | -1.5549% |
+| Trades | 42 |
+
+3-day period breakdown:
+
+| Period | Total Return | Positive Folds | Median Fold | Worst Fold | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2026-05-09..2026-05-12 | 0.3537% | 1 / 1 | 0.3537% | 0.3537% | 1 |
+| 2026-05-12..2026-05-15 | 0.9970% | 1 / 1 | 0.9970% | 0.9970% | 4 |
+| 2026-05-15..2026-05-18 | 0.8663% | 1 / 1 | 0.8663% | 0.8663% | 3 |
+| 2026-05-18..2026-05-21 | 0.5096% | 1 / 1 | 0.5096% | 0.5096% | 3 |
+| 2026-05-21..2026-05-24 | 1.8745% | 1 / 1 | 1.8745% | 1.8745% | 3 |
+| 2026-05-24..2026-05-27 | -0.3724% | 0 / 1 | -0.3724% | -0.3724% | 4 |
+| 2026-05-27..2026-05-30 | -1.5549% | 0 / 1 | -1.5549% | -1.5549% | 5 |
+| 2026-05-30..2026-06-02 | 5.9952% | 1 / 1 | 5.9952% | 5.9952% | 6 |
+| 2026-06-02..2026-06-05 | 16.0121% | 1 / 1 | 16.0121% | 16.0121% | 9 |
+| 2026-06-05..2026-06-08 | 3.5210% | 1 / 1 | 3.5210% | 3.5210% | 4 |
+
+Loss-window diagnostics:
+
+| Period | Main Contributors | Notes |
+| --- | --- | --- |
+| 2026-05-24..2026-05-27 | DOT -0.3993%, LINK -0.0135%, SOL +0.0404% | DOT short dominates the small loss |
+| 2026-05-27..2026-05-30 | BCH -0.6208%, XRP -0.5523%, ADA -0.4701%, SOL -0.2048%, DOT +0.2932% | Multi-symbol adverse window; DOT offsets part of the loss |
+
+Interpretation: the 7-symbol candidate remains the strongest 5-day/10-day portfolio, but the stricter
+3-day stress check shows it is not yet a fully stable-profit strategy. The next optimization should
+target the `2026-05-24..2026-05-30` risk pocket without deleting the later high-return contribution.
