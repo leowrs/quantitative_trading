@@ -182,7 +182,12 @@ def _run_validate_multi_symbol(args: argparse.Namespace) -> dict[str, Any]:
     if start >= end:
         raise ValueError("start must be before end")
 
-    strategies = [_params_from_json(path) for path in args.params_json]
+    default_strategies = [_params_from_json(path) for path in args.params_json]
+    symbol_strategies = _symbol_strategies_from_args(
+        symbols=args.symbols,
+        default_strategies=default_strategies,
+        overrides=args.symbol_params_json,
+    )
     risk = RiskConfig(
         max_loss_usdt=args.max_loss_usdt,
         stop_loss_pct=args.stop_loss_pct,
@@ -203,7 +208,7 @@ def _run_validate_multi_symbol(args: argparse.Namespace) -> dict[str, Any]:
         )
         validation = walk_forward_validate_portfolio(
             frame,
-            strategies=strategies,
+            strategies=symbol_strategies[symbol],
             risk=risk,
             config=config,
             window_bars=args.window_bars,
@@ -231,7 +236,11 @@ def _run_validate_multi_symbol(args: argparse.Namespace) -> dict[str, Any]:
         "interval": args.interval,
         "start": start.isoformat(),
         "end": end.isoformat(),
-        "params": [params.__dict__ for params in strategies],
+        "params": [params.__dict__ for params in default_strategies],
+        "symbol_params": {
+            symbol: [params.__dict__ for params in strategies]
+            for symbol, strategies in symbol_strategies.items()
+        },
         "symbol_filters": {
             "min_total_return_pct": args.min_symbol_total_return_pct,
             "min_positive_fold_ratio": args.min_symbol_positive_fold_ratio,
@@ -301,6 +310,32 @@ def _params_from_json(path: str) -> StrategyParams:
     if not isinstance(payload, dict):
         raise ValueError("params JSON must contain an object")
     return StrategyParams(**payload)
+
+
+def _symbol_strategies_from_args(
+    *,
+    symbols: list[str],
+    default_strategies: list[StrategyParams],
+    overrides: list[str] | None,
+) -> dict[str, list[StrategyParams]]:
+    symbol_set = set(symbols)
+    symbol_strategies = {symbol: default_strategies for symbol in symbols}
+    for override in overrides or []:
+        symbol, paths = _parse_symbol_params_override(override)
+        if symbol not in symbol_set:
+            raise ValueError(f"unknown symbol params override: {symbol}")
+        symbol_strategies[symbol] = [_params_from_json(path) for path in paths]
+    return symbol_strategies
+
+
+def _parse_symbol_params_override(value: str) -> tuple[str, list[str]]:
+    if "=" not in value:
+        raise ValueError("symbol params override must use SYMBOL=path[,path...]")
+    symbol, raw_paths = value.split("=", 1)
+    paths = [path for path in raw_paths.split(",") if path]
+    if not symbol or not paths:
+        raise ValueError("symbol params override must use SYMBOL=path[,path...]")
+    return symbol, paths
 
 
 def _is_stable_candidate(result: Any) -> bool:
@@ -546,6 +581,7 @@ def _build_parser() -> argparse.ArgumentParser:
     multi.add_argument("--start", default=None)
     multi.add_argument("--end", default=None)
     multi.add_argument("--params-json", nargs="+", required=True)
+    multi.add_argument("--symbol-params-json", action="append", default=None)
     multi.add_argument("--window-bars", type=int, default=480)
     multi.add_argument("--step-bars", type=int, default=240)
     multi.add_argument("--initial-equity", type=float, default=10_000)

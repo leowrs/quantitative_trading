@@ -234,6 +234,81 @@ def test_research_cli_filters_multi_symbol_validation(monkeypatch, tmp_path: Pat
     assert report["excluded_symbols"][0]["symbol"] == "BBB/USDT:USDT"
 
 
+def test_research_cli_supports_symbol_specific_params(
+    monkeypatch,
+    tmp_path: Path,
+    capsys,
+) -> None:
+    default_params_path = _write_params(tmp_path, name="default.json", min_price_change_pct=1.0)
+    symbol_params_path = _write_params(tmp_path, name="bbb.json", min_price_change_pct=5.0)
+    seen_price_thresholds: dict[str, list[float]] = {}
+
+    def fake_fetch_market_frame(symbol: str, *, interval: str, start_ms: int, end_ms: int):
+        next_frame = _market_frame_for_cli()
+        next_frame["symbol"] = symbol
+        return next_frame
+
+    def fake_walk_forward_validate_portfolio(frame, **kwargs):
+        symbol = str(frame["symbol"].iloc[0])
+        seen_price_thresholds[symbol] = [
+            params.min_price_change_pct for params in kwargs["strategies"]
+        ]
+        return _portfolio_validation_summary([1.0, 1.0], [1, 1])
+
+    monkeypatch.setattr(research_cli, "fetch_market_frame", fake_fetch_market_frame)
+    monkeypatch.setattr(
+        research_cli,
+        "walk_forward_validate_portfolio",
+        fake_walk_forward_validate_portfolio,
+    )
+
+    exit_code = research_cli.main(
+        [
+            "validate-multi-symbol",
+            "--symbols",
+            "AAA/USDT:USDT",
+            "BBB/USDT:USDT",
+            "--params-json",
+            str(default_params_path),
+            "--symbol-params-json",
+            f"BBB/USDT:USDT={symbol_params_path}",
+        ]
+    )
+
+    assert exit_code == 0
+    report = json.loads(capsys.readouterr().out)
+    assert seen_price_thresholds == {
+        "AAA/USDT:USDT": [1.0],
+        "BBB/USDT:USDT": [5.0],
+    }
+    assert report["symbol_params"]["AAA/USDT:USDT"][0]["min_price_change_pct"] == 1.0
+    assert report["symbol_params"]["BBB/USDT:USDT"][0]["min_price_change_pct"] == 5.0
+
+
+def test_research_cli_rejects_unknown_symbol_specific_params(
+    tmp_path: Path,
+    capsys,
+) -> None:
+    default_params_path = _write_params(tmp_path, name="default.json")
+    symbol_params_path = _write_params(tmp_path, name="unknown.json")
+
+    exit_code = research_cli.main(
+        [
+            "validate-multi-symbol",
+            "--symbols",
+            "AAA/USDT:USDT",
+            "--params-json",
+            str(default_params_path),
+            "--symbol-params-json",
+            f"BBB/USDT:USDT={symbol_params_path}",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "unknown symbol params override" in captured.err
+
+
 def test_research_cli_errors_when_symbol_filters_remove_all(
     monkeypatch,
     tmp_path: Path,
@@ -274,24 +349,24 @@ def test_research_cli_errors_when_symbol_filters_remove_all(
     assert "all symbols were filtered out" in captured.err
 
 
-def _write_params(tmp_path: Path) -> Path:
-    params_path = tmp_path / "params.json"
+def _write_params(tmp_path: Path, name: str = "params.json", **overrides: object) -> Path:
+    params_path = tmp_path / name
+    payload = {
+        "momentum_window": 2,
+        "volatility_window": 2,
+        "volume_window": 2,
+        "oi_window": 2,
+        "min_price_change_pct": 1.0,
+        "max_price_change_pct": 20.0,
+        "min_volatility_pct": 0.1,
+        "min_oi_change_pct": 1.0,
+        "min_volume_ratio": 1.0,
+        "max_hold_bars": 8,
+        "take_profit_pct": 0.03,
+    }
+    payload.update(overrides)
     params_path.write_text(
-        json.dumps(
-            {
-                "momentum_window": 2,
-                "volatility_window": 2,
-                "volume_window": 2,
-                "oi_window": 2,
-                "min_price_change_pct": 1.0,
-                "max_price_change_pct": 20.0,
-                "min_volatility_pct": 0.1,
-                "min_oi_change_pct": 1.0,
-                "min_volume_ratio": 1.0,
-                "max_hold_bars": 8,
-                "take_profit_pct": 0.03,
-            }
-        ),
+        json.dumps(payload),
         encoding="utf-8",
     )
     return params_path
