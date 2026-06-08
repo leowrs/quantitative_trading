@@ -197,6 +197,35 @@ def test_run_backtest_can_filter_against_downtrend_regime() -> None:
     assert filtered.trade_count == 0
 
 
+def test_run_backtest_supports_short_side_in_downtrend() -> None:
+    frame = _make_short_trending_frame()
+
+    result = run_backtest(
+        frame,
+        params=StrategyParams(
+            side="short",
+            momentum_window=2,
+            volatility_window=2,
+            volume_window=2,
+            oi_window=2,
+            min_price_change_pct=1.0,
+            max_price_change_pct=20.0,
+            min_volatility_pct=0.1,
+            min_oi_change_pct=1.0,
+            min_volume_ratio=1.0,
+            trend_window=4,
+            require_trend_down=True,
+            max_hold_bars=5,
+        ),
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03, take_profit_pct=0.06),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+    )
+
+    assert result.trade_count >= 1
+    assert result.return_pct > 0
+    assert result.trades[0].side == "short"
+
+
 def _make_trending_frame(length: int = 18) -> pd.DataFrame:
     index = pd.date_range("2026-01-01", periods=length, freq="15min", tz="UTC")
     close = [100 + i * 1.5 for i in range(length)]
@@ -227,6 +256,24 @@ def _make_downtrend_with_bounce_frame(length: int = 24) -> pd.DataFrame:
             "open": close,
             "high": [price * 1.03 for price in close],
             "low": [price * 0.99 for price in close],
+            "close": close,
+            "volume": [1000 + i * 25 for i in range(length)],
+            "quote_volume": [100_000 + i * 5_000 for i in range(length)],
+            "open_interest_value": [1_000_000 + i * 20_000 for i in range(length)],
+        },
+        index=index,
+    )
+
+
+def _make_short_trending_frame(length: int = 18) -> pd.DataFrame:
+    index = pd.date_range("2026-01-01", periods=length, freq="15min", tz="UTC")
+    close = [120 - i * 1.5 for i in range(length)]
+    return pd.DataFrame(
+        {
+            "symbol": "SYNTH/USDT",
+            "open": close,
+            "high": [price * 1.01 for price in close],
+            "low": [price * 0.97 for price in close],
             "close": close,
             "volume": [1000 + i * 25 for i in range(length)],
             "quote_volume": [100_000 + i * 5_000 for i in range(length)],

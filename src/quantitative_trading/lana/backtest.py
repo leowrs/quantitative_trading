@@ -26,8 +26,10 @@ class StrategyParams:
     min_volume_ratio: float = 1.2
     max_hold_bars: int = 32
     take_profit_pct: float | None = None
+    side: str = "long"
     trend_window: int | None = None
     require_trend_up: bool = False
+    require_trend_down: bool = False
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,7 @@ class BacktestConfig:
 @dataclass(frozen=True)
 class Trade:
     symbol: str
+    side: str
     entry_time: pd.Timestamp
     exit_time: pd.Timestamp
     entry_price: float
@@ -137,24 +140,35 @@ def run_backtest(
         entry_time = index[entry_index]
         entry_price = float(data["open"].iloc[entry_index]) * (1 + config.slippage_pct)
         quantity = _position_quantity(entry_price, risk)
-        stop_price = entry_price * (1 - risk.stop_loss_pct)
         take_profit_pct = params.take_profit_pct or risk.take_profit_pct
-        take_profit_price = entry_price * (1 + take_profit_pct)
+        stop_price, take_profit_price = _exit_prices(
+            entry_price,
+            side=params.side,
+            stop_loss_pct=risk.stop_loss_pct,
+            take_profit_pct=take_profit_pct,
+        )
         exit_index, exit_price, exit_reason = _find_exit(
             data,
             entry_index=entry_index,
+            side=params.side,
             stop_price=stop_price,
             take_profit_price=take_profit_price,
             max_hold_bars=params.max_hold_bars,
             slippage_pct=config.slippage_pct,
         )
 
-        gross_pnl = (exit_price - entry_price) * quantity
+        gross_pnl = _gross_pnl(
+            entry_price=entry_price,
+            exit_price=exit_price,
+            quantity=quantity,
+            side=params.side,
+        )
         fees = (entry_price + exit_price) * quantity * config.fee_rate
         pnl = gross_pnl - fees
         equity += pnl
         trade = Trade(
             symbol=symbol,
+            side=params.side,
             entry_time=entry_time,
             exit_time=index[exit_index],
             entry_price=entry_price,
@@ -298,15 +312,19 @@ def _prepare_frame(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def _build_entry_signals(data: pd.DataFrame, params: StrategyParams) -> pd.Series:
+    if params.side not in {"long", "short"}:
+        raise ValueError("side must be 'long' or 'short'")
+
     price_change = data["close"].pct_change(params.momentum_window) * 100
     high_low_range = (data["high"] - data["low"]) / data["close"] * 100
     volatility = high_low_range.rolling(params.volatility_window).mean()
     volume_ratio = data["quote_volume"] / data["quote_volume"].rolling(params.volume_window).mean()
     oi_change = data["open_interest_value"].pct_change(params.oi_window) * 100
 
+    directional_change = price_change if params.side == "long" else -price_change
     return (
-        (price_change >= params.min_price_change_pct)
-        & (price_change <= params.max_price_change_pct)
+        (directional_change >= params.min_price_change_pct)
+        & (directional_change <= params.max_price_change_pct)
         & (volatility >= params.min_volatility_pct)
         & (volume_ratio >= params.min_volume_ratio)
         & (oi_change >= params.min_oi_change_pct)
@@ -315,12 +333,18 @@ def _build_entry_signals(data: pd.DataFrame, params: StrategyParams) -> pd.Serie
 
 
 def _trend_filter(data: pd.DataFrame, params: StrategyParams) -> pd.Series:
-    if not params.require_trend_up:
+    if not params.require_trend_up and not params.require_trend_down:
         return pd.Series(True, index=data.index)
     if params.trend_window is None or params.trend_window <= 1:
-        raise ValueError("trend_window must be greater than 1 when require_trend_up is enabled")
+        raise ValueError("trend_window must be greater than 1 when trend filters are enabled")
     moving_average = data["close"].rolling(params.trend_window).mean()
-    return (data["close"] > moving_average) & (moving_average.diff() > 0)
+    trend_up = (data["close"] > moving_average) & (moving_average.diff() > 0)
+    trend_down = (data["close"] < moving_average) & (moving_average.diff() < 0)
+    if params.require_trend_up and params.require_trend_down:
+        return trend_up | trend_down
+    if params.require_trend_up:
+        return trend_up
+    return trend_down
 
 
 def _position_quantity(entry_price: float, risk: RiskConfig) -> float:
@@ -338,6 +362,7 @@ def _find_exit(
     data: pd.DataFrame,
     *,
     entry_index: int,
+    side: str,
     stop_price: float,
     take_profit_price: float,
     max_hold_bars: int,
@@ -347,13 +372,44 @@ def _find_exit(
     for index in range(entry_index, last_exit_index + 1):
         low = float(data["low"].iloc[index])
         high = float(data["high"].iloc[index])
-        if low <= stop_price:
-            return index, stop_price * (1 - slippage_pct), "stop_loss"
-        if high >= take_profit_price:
-            return index, take_profit_price * (1 - slippage_pct), "take_profit"
+        if side == "long":
+            if low <= stop_price:
+                return index, stop_price * (1 - slippage_pct), "stop_loss"
+            if high >= take_profit_price:
+                return index, take_profit_price * (1 - slippage_pct), "take_profit"
+        else:
+            if high >= stop_price:
+                return index, stop_price * (1 + slippage_pct), "stop_loss"
+            if low <= take_profit_price:
+                return index, take_profit_price * (1 + slippage_pct), "take_profit"
 
-    close = float(data["close"].iloc[last_exit_index]) * (1 - slippage_pct)
+    if side == "long":
+        close = float(data["close"].iloc[last_exit_index]) * (1 - slippage_pct)
+    else:
+        close = float(data["close"].iloc[last_exit_index]) * (1 + slippage_pct)
     return last_exit_index, close, "time_exit"
+
+
+def _exit_prices(
+    entry_price: float,
+    *,
+    side: str,
+    stop_loss_pct: float,
+    take_profit_pct: float,
+) -> tuple[float, float]:
+    if side == "long":
+        return entry_price * (1 - stop_loss_pct), entry_price * (1 + take_profit_pct)
+    if side == "short":
+        return entry_price * (1 + stop_loss_pct), entry_price * (1 - take_profit_pct)
+    raise ValueError("side must be 'long' or 'short'")
+
+
+def _gross_pnl(*, entry_price: float, exit_price: float, quantity: float, side: str) -> float:
+    if side == "long":
+        return (exit_price - entry_price) * quantity
+    if side == "short":
+        return (entry_price - exit_price) * quantity
+    raise ValueError("side must be 'long' or 'short'")
 
 
 def _build_result(
