@@ -6,6 +6,7 @@ from quantitative_trading.lana.backtest import (
     optimize_strategy,
     run_backtest,
     walk_forward_validate,
+    walk_forward_validate_portfolio,
 )
 from quantitative_trading.lana.models import RiskConfig
 
@@ -161,6 +162,47 @@ def test_walk_forward_validate_reports_multiple_folds() -> None:
         step_bars=20,
     )
 
+    assert validation["fold_count"] >= 4
+    assert validation["positive_fold_count"] == validation["fold_count"]
+    assert validation["total_return_pct"] > 0
+
+
+def test_walk_forward_validate_portfolio_combines_strategy_returns() -> None:
+    frame = _make_trending_frame(length=120)
+    long_params = StrategyParams(
+        momentum_window=2,
+        volatility_window=2,
+        volume_window=2,
+        oi_window=2,
+        min_price_change_pct=1.0,
+        max_price_change_pct=20.0,
+        min_volatility_pct=0.1,
+        min_oi_change_pct=1.0,
+        min_volume_ratio=1.0,
+    )
+    inactive_short_params = StrategyParams(
+        side="short",
+        momentum_window=2,
+        volatility_window=2,
+        volume_window=2,
+        oi_window=2,
+        min_price_change_pct=99.0,
+        max_price_change_pct=120.0,
+        min_volatility_pct=0.1,
+        min_oi_change_pct=1.0,
+        min_volume_ratio=1.0,
+    )
+
+    validation = walk_forward_validate_portfolio(
+        frame,
+        strategies=[long_params, inactive_short_params],
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+        window_bars=40,
+        step_bars=20,
+    )
+
+    assert validation["strategy_count"] == 2
     assert validation["fold_count"] >= 4
     assert validation["positive_fold_count"] == validation["fold_count"]
     assert validation["total_return_pct"] > 0

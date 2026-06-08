@@ -17,6 +17,7 @@ from quantitative_trading.lana.backtest import (
     StrategyParams,
     optimize_strategy,
     walk_forward_validate,
+    walk_forward_validate_portfolio,
 )
 from quantitative_trading.lana.models import RiskConfig
 from quantitative_trading.lana.providers.binance_market_data import fetch_market_frame
@@ -44,6 +45,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             report = _run_optimize(args)
         elif args.command == "validate":
             report = _run_validate(args)
+        elif args.command == "validate-portfolio":
+            report = _run_validate_portfolio(args)
         else:
             _print_error(f"unknown command: {args.command}")
             return 2
@@ -170,6 +173,48 @@ def _run_validate(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+def _run_validate_portfolio(args: argparse.Namespace) -> dict[str, Any]:
+    end = _parse_datetime(args.end) if args.end else datetime.now(tz=UTC)
+    start = _parse_datetime(args.start) if args.start else end - timedelta(days=args.days)
+    if start >= end:
+        raise ValueError("start must be before end")
+
+    frame = fetch_market_frame(
+        args.symbol,
+        interval=args.interval,
+        start_ms=int(start.timestamp() * 1000),
+        end_ms=int(end.timestamp() * 1000),
+    )
+    strategies = [_params_from_json(path) for path in args.params_json]
+    risk = RiskConfig(
+        max_loss_usdt=args.max_loss_usdt,
+        stop_loss_pct=args.stop_loss_pct,
+        max_notional_usdt=args.max_notional_usdt,
+    )
+    config = BacktestConfig(
+        initial_equity=args.initial_equity,
+        fee_rate=args.fee_rate,
+        slippage_pct=args.slippage_pct,
+    )
+    validation = walk_forward_validate_portfolio(
+        frame,
+        strategies=strategies,
+        risk=risk,
+        config=config,
+        window_bars=args.window_bars,
+        step_bars=args.step_bars,
+    )
+    return {
+        "symbol": args.symbol,
+        "interval": args.interval,
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "bars": len(frame),
+        "params": [params.__dict__ for params in strategies],
+        "walk_forward": validation,
+    }
+
+
 def _grid_from_args(args: argparse.Namespace) -> dict[str, list[Any]]:
     if args.grid_json:
         path = Path(args.grid_json)
@@ -261,6 +306,26 @@ def _build_parser() -> argparse.ArgumentParser:
     validate.add_argument("--fee-rate", type=float, default=0.0004)
     validate.add_argument("--slippage-pct", type=float, default=0.0005)
     validate.add_argument("--output", default=None)
+
+    portfolio = subparsers.add_parser(
+        "validate-portfolio",
+        help="walk-forward validate multiple fixed params on Binance futures data",
+    )
+    portfolio.add_argument("--symbol", default="BTC/USDT:USDT")
+    portfolio.add_argument("--interval", default="15m")
+    portfolio.add_argument("--days", type=int, default=30)
+    portfolio.add_argument("--start", default=None)
+    portfolio.add_argument("--end", default=None)
+    portfolio.add_argument("--params-json", nargs="+", required=True)
+    portfolio.add_argument("--window-bars", type=int, default=480)
+    portfolio.add_argument("--step-bars", type=int, default=240)
+    portfolio.add_argument("--initial-equity", type=float, default=10_000)
+    portfolio.add_argument("--max-loss-usdt", type=float, default=200)
+    portfolio.add_argument("--stop-loss-pct", type=float, default=0.03)
+    portfolio.add_argument("--max-notional-usdt", type=float, default=5_000)
+    portfolio.add_argument("--fee-rate", type=float, default=0.0004)
+    portfolio.add_argument("--slippage-pct", type=float, default=0.0005)
+    portfolio.add_argument("--output", default=None)
     return parser
 
 

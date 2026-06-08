@@ -288,6 +288,67 @@ def walk_forward_validate(
     }
 
 
+def walk_forward_validate_portfolio(
+    frame: pd.DataFrame,
+    *,
+    strategies: list[StrategyParams],
+    risk: RiskConfig,
+    config: BacktestConfig,
+    window_bars: int,
+    step_bars: int,
+) -> dict[str, Any]:
+    """Run multiple fixed strategies over rolling windows and sum returns per fold."""
+
+    if not strategies:
+        raise ValueError("strategies must not be empty")
+    if window_bars < 3:
+        raise ValueError("window_bars must be at least 3")
+    if step_bars <= 0:
+        raise ValueError("step_bars must be positive")
+
+    prepared = _prepare_frame(frame)
+    folds = []
+    for start in range(0, len(prepared) - window_bars + 1, step_bars):
+        window = prepared.iloc[start : start + window_bars]
+        results = [
+            run_backtest(window, params=params, risk=risk, config=config)
+            for params in strategies
+        ]
+        fold_return = sum(result.return_pct for result in results)
+        fold_trades = sum(result.trade_count for result in results)
+        folds.append(
+            {
+                "start": window.index[0].isoformat(),
+                "end": window.index[-1].isoformat(),
+                "return_pct": fold_return,
+                "trade_count": fold_trades,
+                "max_drawdown_pct": min(
+                    (result.max_drawdown_pct for result in results),
+                    default=0.0,
+                ),
+                "strategies": [result.to_summary() for result in results],
+            }
+        )
+
+    returns = [float(fold["return_pct"]) for fold in folds]
+    positive_returns = [value for value in returns if value > 0]
+    return {
+        "strategy_count": len(strategies),
+        "fold_count": len(folds),
+        "positive_fold_count": len(positive_returns),
+        "positive_fold_ratio": len(positive_returns) / len(folds) if folds else 0.0,
+        "total_return_pct": sum(returns),
+        "median_return_pct": _median(returns),
+        "worst_return_pct": min(returns, default=0.0),
+        "max_drawdown_pct": min(
+            (float(fold["max_drawdown_pct"]) for fold in folds),
+            default=0.0,
+        ),
+        "trade_count": sum(int(fold["trade_count"]) for fold in folds),
+        "folds": folds,
+    }
+
+
 def _prepare_frame(frame: pd.DataFrame) -> pd.DataFrame:
     required = {
         "symbol",
