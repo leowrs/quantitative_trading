@@ -89,3 +89,63 @@ profitable strategy. The sample is only 30 days because Binance's public OI hist
 older start times, and the trade count remains small. Next required step: add walk-forward validation
 across rolling windows inside the available 30-day OI window and prefer candidates that are positive
 across multiple folds, not just one train/test split.
+
+## 2026-06-09 Walk-Forward Check
+
+Walk-forward settings:
+
+```text
+window_bars=480
+step_bars=240
+folds=11
+```
+
+### Return-First Candidate
+
+Params: `examples/xrp_candidate_return_first.json`.
+
+Result:
+
+| Metric | Value |
+| --- | ---: |
+| Total Return | 2.3764% |
+| Positive Folds | 4 / 11 |
+| Median Fold Return | 0.0000% |
+| Worst Fold Return | -0.7052% |
+| Max Drawdown | -1.5340% |
+| Trades | 12 |
+
+### Balanced Candidate
+
+Params: `examples/xrp_candidate_balanced.json`.
+
+Result:
+
+| Metric | Value |
+| --- | ---: |
+| Total Return | 2.0423% |
+| Positive Folds | 3 / 11 |
+| Median Fold Return | -0.3659% |
+| Worst Fold Return | -0.8763% |
+| Max Drawdown | -0.8763% |
+| Trades | 23 |
+
+### Trend-Filtered Candidate
+
+Params: `examples/xrp_candidate_trend_filtered.json`.
+
+Result:
+
+| Metric | Value |
+| --- | ---: |
+| Total Return | 5.1884% |
+| Positive Folds | 4 / 11 |
+| Median Fold Return | 0.0000% |
+| Worst Fold Return | -0.2523% |
+| Max Drawdown | -1.5340% |
+| Trades | 8 |
+
+Interpretation: trend filtering improved total return and worst-fold loss, but the strategy is still
+not proven stable because fewer than half of the rolling windows are positive and several windows
+produce no trades. Next iteration should improve trade distribution and positive-fold ratio while
+keeping return as the primary ranking metric.
