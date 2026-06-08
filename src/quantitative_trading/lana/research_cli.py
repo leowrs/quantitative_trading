@@ -23,7 +23,11 @@ from quantitative_trading.lana.backtest import (
 from quantitative_trading.lana.models import RiskConfig
 from quantitative_trading.lana.providers.binance_market_data import fetch_market_frame
 
-DEFAULT_PARAM_GRID: dict[str, list[Any]] = {
+ParamGrid = dict[str, list[Any]]
+ParamGridSpec = ParamGrid | list[ParamGrid]
+
+
+DEFAULT_PARAM_GRID: ParamGrid = {
     "momentum_window": [8, 16, 32],
     "oi_window": [8, 16, 32],
     "min_price_change_pct": [0.8, 1.5, 2.5],
@@ -324,14 +328,33 @@ def _run_validate_portfolio(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-def _grid_from_args(args: argparse.Namespace) -> dict[str, list[Any]]:
+def _grid_from_args(args: argparse.Namespace) -> ParamGridSpec:
     if args.grid_json:
         path = Path(args.grid_json)
-        grid = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(grid, dict) or not grid:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(payload, dict):
+            grid = _validate_param_grid(payload)
+        elif isinstance(payload, list):
+            grid = [_validate_param_grid(item) for item in payload]
+            if not grid:
+                raise ValueError("grid JSON list must contain at least one object")
+        else:
             raise ValueError("grid JSON must contain a non-empty object")
         return grid
     return DEFAULT_PARAM_GRID
+
+
+def _validate_param_grid(payload: object) -> ParamGrid:
+    if not isinstance(payload, dict) or not payload:
+        raise ValueError("grid JSON must contain a non-empty object")
+    grid: ParamGrid = {}
+    for key, value in payload.items():
+        if not isinstance(key, str):
+            raise ValueError("grid JSON keys must be strings")
+        if not isinstance(value, list) or not value:
+            raise ValueError("grid JSON values must be non-empty lists")
+        grid[key] = value
+    return grid
 
 
 def _params_from_json(path: str) -> StrategyParams:
@@ -376,7 +399,9 @@ def _is_stable_candidate(result: Any) -> bool:
     )
 
 
-def _count_combinations(grid: dict[str, list[Any]]) -> int:
+def _count_combinations(grid: ParamGridSpec) -> int:
+    if isinstance(grid, list):
+        return sum(_count_combinations(item) for item in grid)
     total = 1
     for values in grid.values():
         total *= len(values)

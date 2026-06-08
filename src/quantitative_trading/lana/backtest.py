@@ -10,6 +10,9 @@ import pandas as pd
 
 from quantitative_trading.lana.models import RiskConfig
 
+ParamGrid = dict[str, list[Any]]
+ParamGridSpec = ParamGrid | list[ParamGrid]
+
 
 @dataclass(frozen=True)
 class StrategyParams:
@@ -201,7 +204,7 @@ def optimize_strategy(
     frame: pd.DataFrame,
     *,
     base_params: StrategyParams,
-    param_grid: dict[str, list[Any]],
+    param_grid: ParamGridSpec,
     risk: RiskConfig,
     config: BacktestConfig,
     split_ratio: float = 0.7,
@@ -539,7 +542,13 @@ def _max_drawdown_pct(equity_curve: list[float]) -> float:
     return max_drawdown
 
 
-def _grid_overrides(param_grid: dict[str, list[Any]]) -> list[dict[str, Any]]:
+def _grid_overrides(param_grid: ParamGridSpec) -> list[dict[str, Any]]:
+    if isinstance(param_grid, list):
+        return [
+            overrides
+            for grid in param_grid
+            for overrides in _grid_overrides(grid)
+        ]
     keys = list(param_grid)
     values = [param_grid[key] for key in keys]
     return [dict(zip(keys, combo, strict=True)) for combo in product(*values)]

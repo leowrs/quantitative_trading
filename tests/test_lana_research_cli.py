@@ -39,6 +39,70 @@ def test_research_cli_returns_optimization_report(monkeypatch, capsys) -> None:
     assert len(report["top"]) == 1
 
 
+def test_research_cli_accepts_grouped_optimization_grid(
+    monkeypatch,
+    tmp_path: Path,
+    capsys,
+) -> None:
+    frame = _market_frame_for_cli()
+    grid_path = tmp_path / "grid.json"
+    grid_path.write_text(
+        json.dumps(
+            [
+                {
+                    "side": ["long"],
+                    "require_trend_up": [True],
+                    "require_trend_down": [False],
+                    "trend_window": [8],
+                    "momentum_window": [2],
+                },
+                {
+                    "side": ["short"],
+                    "require_trend_up": [False],
+                    "require_trend_down": [True],
+                    "trend_window": [8],
+                    "momentum_window": [4],
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    def fake_fetch_market_frame(symbol: str, *, interval: str, start_ms: int, end_ms: int):
+        return frame
+
+    monkeypatch.setattr(research_cli, "fetch_market_frame", fake_fetch_market_frame)
+
+    exit_code = research_cli.main(
+        [
+            "optimize",
+            "--symbol",
+            "SYNTH/USDT:USDT",
+            "--days",
+            "1",
+            "--min-bars",
+            "10",
+            "--top",
+            "10",
+            "--grid-json",
+            str(grid_path),
+            "--min-train-return-pct",
+            "-999",
+        ]
+    )
+
+    assert exit_code == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["grid_combinations_requested"] == 2
+    optimized_params = [item["params"] for item in report["top"]]
+    assert {item["side"] for item in optimized_params} <= {"long", "short"}
+    assert all(
+        (item["side"] == "long" and item["require_trend_up"])
+        or (item["side"] == "short" and item["require_trend_down"])
+        for item in optimized_params
+    )
+
+
 def test_research_cli_returns_walk_forward_validation(monkeypatch, tmp_path: Path, capsys) -> None:
     frame = _market_frame_for_cli()
     params_path = tmp_path / "params.json"
