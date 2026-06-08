@@ -568,3 +568,81 @@ single split: all 5 periods with trades were positive and total return remains s
 full 5-day period produced no trades, so the `0.0000%` worst period is inactivity rather than a
 profitable window. This is stronger evidence, not final stable-profit proof; the conclusion is still
 limited by the roughly 30-day Binance public OI history window.
+
+### ADA/LINK Short Expansion Candidate
+
+Expanded-pool validation with shared parameters found that LINK could add return but reduced
+stability, while ADA was weak under shared parameters. A grouped directional grid was then used to
+search symbol-specific short candidates without mixing long-side trend filters into short-side
+searches.
+
+New candidates:
+
+- ADA short: `examples/ada_candidate_short_trend.json`
+- LINK short: `examples/link_candidate_short_trend.json`
+
+Optimization evidence:
+
+| Symbol | Candidate | Train Return | Train Trades | Test Return | Test Trades | Test Drawdown |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| ADA | short trend | 0.5112% | 5 | 7.9924% | 5 | -1.4297% |
+| LINK | short trend | 3.0772% | 3 | 3.8736% | 2 | 0.0000% |
+
+5-day stress validation with XRP + SOL + ETH + ADA + LINK:
+
+| Metric | Value |
+| --- | ---: |
+| Total Return | 26.8803% |
+| Positive Periods | 5 / 6 |
+| Zero-Trade Periods | 0 |
+| Positive Nonzero Period Ratio | 83.3333% |
+| Positive Folds | 5 / 6 |
+| Worst Period Return | -0.3433% |
+| Trades | 33 |
+
+5-day period breakdown:
+
+| Period | Total Return | Positive Folds | Median Fold | Worst Fold | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2026-05-09..2026-05-14 | 2.0491% | 1 / 1 | 2.0491% | 2.0491% | 4 |
+| 2026-05-14..2026-05-19 | -0.3433% | 0 / 1 | -0.3433% | -0.3433% | 1 |
+| 2026-05-19..2026-05-24 | 0.1771% | 1 / 1 | 0.1771% | 0.1771% | 3 |
+| 2026-05-24..2026-05-29 | 3.7836% | 1 / 1 | 3.7836% | 3.7836% | 6 |
+| 2026-05-29..2026-06-03 | 5.7897% | 1 / 1 | 5.7897% | 5.7897% | 7 |
+| 2026-06-03..2026-06-08 | 15.4240% | 1 / 1 | 15.4240% | 15.4240% | 12 |
+
+10-day fixed-period validation with XRP + SOL + ETH + ADA + LINK:
+
+| Metric | Value |
+| --- | ---: |
+| Total Return | 50.2607% |
+| Positive Periods | 3 / 3 |
+| Zero-Trade Periods | 0 |
+| Positive Nonzero Period Ratio | 100.0000% |
+| Positive Folds | 7 / 9 |
+| Worst Period Return | 3.1284% |
+| Worst Fold Return | -0.3433% |
+| Trades | 52 |
+
+10-day period breakdown:
+
+| Period | Total Return | Positive Folds | Median Fold | Worst Fold | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2026-05-09..2026-05-19 | 3.1284% | 2 / 3 | 1.4227% | -0.3433% | 9 |
+| 2026-05-19..2026-05-29 | 3.7694% | 2 / 3 | 0.1771% | -0.1913% | 13 |
+| 2026-05-29..2026-06-08 | 43.3628% | 3 / 3 | 15.4240% | 5.7897% | 30 |
+
+Top subset comparison:
+
+| Candidate | Window | Total Return | Positive Periods | Zero-Trade Periods | Positive Folds | Worst Period | Trades |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stable breakout XRP + SOL + ETH | 5d | 18.6868% | 5 / 6 | 1 | 5 / 6 | 0.0000% | 20 |
+| Expanded XRP + SOL + ETH + ADA + LINK | 5d | 26.8803% | 5 / 6 | 0 | 5 / 6 | -0.3433% | 33 |
+| Stable breakout XRP + SOL + ETH | 10d | 28.5293% | 3 / 3 | 0 | 7 / 9 | 0.0018% | 32 |
+| Expanded XRP + SOL + ETH + ADA + LINK | 10d | 50.2607% | 3 / 3 | 0 | 7 / 9 | 3.1284% | 52 |
+
+Interpretation: ADA/LINK short expansion materially improves return and removes the 5-day no-trade
+window, and the 10-day fixed-period validation is the strongest evidence so far. The 5-day stress
+validation still has one losing period, so this is not final stable-profit proof. Keep this expanded
+portfolio as the current return leader and next test target; the next iteration should try to reduce
+the 2026-05-14..2026-05-19 loss without sacrificing the large later-period contribution.
