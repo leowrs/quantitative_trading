@@ -47,6 +47,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             report = _run_validate(args)
         elif args.command == "validate-portfolio":
             report = _run_validate_portfolio(args)
+        elif args.command == "validate-multi-symbol":
+            report = _run_validate_multi_symbol(args)
         else:
             _print_error(f"unknown command: {args.command}")
             return 2
@@ -173,6 +175,53 @@ def _run_validate(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+def _run_validate_multi_symbol(args: argparse.Namespace) -> dict[str, Any]:
+    end = _parse_datetime(args.end) if args.end else datetime.now(tz=UTC)
+    start = _parse_datetime(args.start) if args.start else end - timedelta(days=args.days)
+    if start >= end:
+        raise ValueError("start must be before end")
+
+    strategies = [_params_from_json(path) for path in args.params_json]
+    risk = RiskConfig(
+        max_loss_usdt=args.max_loss_usdt,
+        stop_loss_pct=args.stop_loss_pct,
+        max_notional_usdt=args.max_notional_usdt,
+    )
+    config = BacktestConfig(
+        initial_equity=args.initial_equity,
+        fee_rate=args.fee_rate,
+        slippage_pct=args.slippage_pct,
+    )
+    symbol_reports = []
+    for symbol in args.symbols:
+        frame = fetch_market_frame(
+            symbol,
+            interval=args.interval,
+            start_ms=int(start.timestamp() * 1000),
+            end_ms=int(end.timestamp() * 1000),
+        )
+        validation = walk_forward_validate_portfolio(
+            frame,
+            strategies=strategies,
+            risk=risk,
+            config=config,
+            window_bars=args.window_bars,
+            step_bars=args.step_bars,
+        )
+        symbol_reports.append({"symbol": symbol, "bars": len(frame), "walk_forward": validation})
+
+    combined = _combine_symbol_walk_forward(symbol_reports)
+    return {
+        "symbols": args.symbols,
+        "interval": args.interval,
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "params": [params.__dict__ for params in strategies],
+        "walk_forward": combined,
+        "symbols_detail": symbol_reports,
+    }
+
+
 def _run_validate_portfolio(args: argparse.Namespace) -> dict[str, Any]:
     end = _parse_datetime(args.end) if args.end else datetime.now(tz=UTC)
     start = _parse_datetime(args.start) if args.start else end - timedelta(days=args.days)
@@ -246,6 +295,57 @@ def _count_combinations(grid: dict[str, list[Any]]) -> int:
     for values in grid.values():
         total *= len(values)
     return total
+
+
+def _combine_symbol_walk_forward(symbol_reports: list[dict[str, Any]]) -> dict[str, Any]:
+    if not symbol_reports:
+        raise ValueError("symbol_reports must not be empty")
+    fold_count = min(
+        len(report["walk_forward"]["folds"])
+        for report in symbol_reports
+    )
+    folds = []
+    for index in range(fold_count):
+        symbol_folds = [
+            {
+                "symbol": report["symbol"],
+                **report["walk_forward"]["folds"][index],
+            }
+            for report in symbol_reports
+        ]
+        fold_return = sum(float(fold["return_pct"]) for fold in symbol_folds)
+        fold_trades = sum(int(fold["trade_count"]) for fold in symbol_folds)
+        folds.append(
+            {
+                "fold_index": index,
+                "return_pct": fold_return,
+                "trade_count": fold_trades,
+                "symbols": symbol_folds,
+            }
+        )
+    returns = [float(fold["return_pct"]) for fold in folds]
+    positives = [value for value in returns if value > 0]
+    return {
+        "symbol_count": len(symbol_reports),
+        "fold_count": len(folds),
+        "positive_fold_count": len(positives),
+        "positive_fold_ratio": len(positives) / len(folds) if folds else 0.0,
+        "total_return_pct": sum(returns),
+        "median_return_pct": _median(returns),
+        "worst_return_pct": min(returns, default=0.0),
+        "trade_count": sum(int(fold["trade_count"]) for fold in folds),
+        "folds": folds,
+    }
+
+
+def _median(values: list[float]) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / 2
 
 
 def _parse_datetime(value: str) -> datetime:
@@ -326,6 +426,26 @@ def _build_parser() -> argparse.ArgumentParser:
     portfolio.add_argument("--fee-rate", type=float, default=0.0004)
     portfolio.add_argument("--slippage-pct", type=float, default=0.0005)
     portfolio.add_argument("--output", default=None)
+
+    multi = subparsers.add_parser(
+        "validate-multi-symbol",
+        help="walk-forward validate a fixed strategy portfolio across multiple symbols",
+    )
+    multi.add_argument("--symbols", nargs="+", required=True)
+    multi.add_argument("--interval", default="15m")
+    multi.add_argument("--days", type=int, default=30)
+    multi.add_argument("--start", default=None)
+    multi.add_argument("--end", default=None)
+    multi.add_argument("--params-json", nargs="+", required=True)
+    multi.add_argument("--window-bars", type=int, default=480)
+    multi.add_argument("--step-bars", type=int, default=240)
+    multi.add_argument("--initial-equity", type=float, default=10_000)
+    multi.add_argument("--max-loss-usdt", type=float, default=200)
+    multi.add_argument("--stop-loss-pct", type=float, default=0.03)
+    multi.add_argument("--max-notional-usdt", type=float, default=5_000)
+    multi.add_argument("--fee-rate", type=float, default=0.0004)
+    multi.add_argument("--slippage-pct", type=float, default=0.0005)
+    multi.add_argument("--output", default=None)
     return parser
 
 

@@ -149,3 +149,53 @@ Interpretation: trend filtering improved total return and worst-fold loss, but t
 not proven stable because fewer than half of the rolling windows are positive and several windows
 produce no trades. Next iteration should improve trade distribution and positive-fold ratio while
 keeping return as the primary ranking metric.
+
+## 2026-06-09 Portfolio Validation
+
+### XRP Long/Short Portfolio
+
+Params:
+
+- `examples/xrp_candidate_trend_filtered.json`
+- `examples/xrp_candidate_short_trend.json`
+
+Result:
+
+| Metric | Value |
+| --- | ---: |
+| Total Return | 5.6776% |
+| Positive Folds | 5 / 11 |
+| Median Fold Return | 0.0000% |
+| Worst Fold Return | -0.3769% |
+| Trades | 9 |
+
+Interpretation: adding the short-side candidate slightly improved return and positive-fold count,
+but the result remains too sparse.
+
+### XRP/SOL/ETH Multi-Symbol Portfolio
+
+Command:
+
+```powershell
+lana-research validate-multi-symbol `
+  --symbols XRP/USDT:USDT SOL/USDT:USDT ETH/USDT:USDT `
+  --interval 15m --days 30 `
+  --params-json examples\xrp_candidate_trend_filtered.json examples\xrp_candidate_short_trend.json `
+  --window-bars 480 --step-bars 240
+```
+
+Result:
+
+| Metric | Value |
+| --- | ---: |
+| Total Return | 12.1454% |
+| Positive Folds | 6 / 11 |
+| Median Fold Return | 0.0484% |
+| Worst Fold Return | -1.3597% |
+| Trades | 27 |
+
+Interpretation: the multi-symbol portfolio is the strongest result so far. It improves total return,
+trade distribution, and positive-fold count, while preserving return as the primary metric. It is not
+yet enough to mark the strategy as stable because only 54.5% of folds are positive and one fold loses
+more than 1%. Next step: add portfolio-level symbol/risk filters to reduce weak-symbol contributions
+such as early SOL losses while keeping the profitable XRP/ETH windows.
