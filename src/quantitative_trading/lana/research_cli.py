@@ -16,6 +16,7 @@ from quantitative_trading.lana.backtest import (
     BacktestConfig,
     StrategyParams,
     optimize_strategy,
+    walk_forward_validate,
 )
 from quantitative_trading.lana.models import RiskConfig
 from quantitative_trading.lana.providers.binance_market_data import fetch_market_frame
@@ -41,6 +42,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "optimize":
             report = _run_optimize(args)
+        elif args.command == "validate":
+            report = _run_validate(args)
         else:
             _print_error(f"unknown command: {args.command}")
             return 2
@@ -125,6 +128,48 @@ def _run_optimize(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+def _run_validate(args: argparse.Namespace) -> dict[str, Any]:
+    end = _parse_datetime(args.end) if args.end else datetime.now(tz=UTC)
+    start = _parse_datetime(args.start) if args.start else end - timedelta(days=args.days)
+    if start >= end:
+        raise ValueError("start must be before end")
+
+    frame = fetch_market_frame(
+        args.symbol,
+        interval=args.interval,
+        start_ms=int(start.timestamp() * 1000),
+        end_ms=int(end.timestamp() * 1000),
+    )
+    params = _params_from_json(args.params_json)
+    risk = RiskConfig(
+        max_loss_usdt=args.max_loss_usdt,
+        stop_loss_pct=args.stop_loss_pct,
+        max_notional_usdt=args.max_notional_usdt,
+    )
+    config = BacktestConfig(
+        initial_equity=args.initial_equity,
+        fee_rate=args.fee_rate,
+        slippage_pct=args.slippage_pct,
+    )
+    validation = walk_forward_validate(
+        frame,
+        params=params,
+        risk=risk,
+        config=config,
+        window_bars=args.window_bars,
+        step_bars=args.step_bars,
+    )
+    return {
+        "symbol": args.symbol,
+        "interval": args.interval,
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "bars": len(frame),
+        "params": params.__dict__,
+        "walk_forward": validation,
+    }
+
+
 def _grid_from_args(args: argparse.Namespace) -> dict[str, list[Any]]:
     if args.grid_json:
         path = Path(args.grid_json)
@@ -133,6 +178,13 @@ def _grid_from_args(args: argparse.Namespace) -> dict[str, list[Any]]:
             raise ValueError("grid JSON must contain a non-empty object")
         return grid
     return DEFAULT_PARAM_GRID
+
+
+def _params_from_json(path: str) -> StrategyParams:
+    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("params JSON must contain an object")
+    return StrategyParams(**payload)
 
 
 def _is_stable_candidate(result: Any) -> bool:
@@ -189,6 +241,26 @@ def _build_parser() -> argparse.ArgumentParser:
     optimize.add_argument("--min-test-trades", type=int, default=None)
     optimize.add_argument("--top", type=int, default=10)
     optimize.add_argument("--output", default=None)
+
+    validate = subparsers.add_parser(
+        "validate",
+        help="walk-forward validate fixed params on Binance futures data",
+    )
+    validate.add_argument("--symbol", default="BTC/USDT:USDT")
+    validate.add_argument("--interval", default="15m")
+    validate.add_argument("--days", type=int, default=30)
+    validate.add_argument("--start", default=None)
+    validate.add_argument("--end", default=None)
+    validate.add_argument("--params-json", required=True)
+    validate.add_argument("--window-bars", type=int, default=480)
+    validate.add_argument("--step-bars", type=int, default=240)
+    validate.add_argument("--initial-equity", type=float, default=10_000)
+    validate.add_argument("--max-loss-usdt", type=float, default=200)
+    validate.add_argument("--stop-loss-pct", type=float, default=0.03)
+    validate.add_argument("--max-notional-usdt", type=float, default=5_000)
+    validate.add_argument("--fee-rate", type=float, default=0.0004)
+    validate.add_argument("--slippage-pct", type=float, default=0.0005)
+    validate.add_argument("--output", default=None)
     return parser
 
 

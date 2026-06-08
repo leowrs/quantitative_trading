@@ -235,6 +235,43 @@ def optimize_strategy(
     )
 
 
+def walk_forward_validate(
+    frame: pd.DataFrame,
+    *,
+    params: StrategyParams,
+    risk: RiskConfig,
+    config: BacktestConfig,
+    window_bars: int,
+    step_bars: int,
+) -> dict[str, Any]:
+    """Run the same params over rolling windows to inspect stability."""
+
+    if window_bars < 3:
+        raise ValueError("window_bars must be at least 3")
+    if step_bars <= 0:
+        raise ValueError("step_bars must be positive")
+
+    prepared = _prepare_frame(frame)
+    folds = []
+    for start in range(0, len(prepared) - window_bars + 1, step_bars):
+        window = prepared.iloc[start : start + window_bars]
+        result = run_backtest(window, params=params, risk=risk, config=config)
+        folds.append(result)
+
+    positive_folds = [fold for fold in folds if fold.return_pct > 0]
+    return {
+        "fold_count": len(folds),
+        "positive_fold_count": len(positive_folds),
+        "positive_fold_ratio": len(positive_folds) / len(folds) if folds else 0.0,
+        "total_return_pct": sum(fold.return_pct for fold in folds),
+        "median_return_pct": _median([fold.return_pct for fold in folds]),
+        "worst_return_pct": min((fold.return_pct for fold in folds), default=0.0),
+        "max_drawdown_pct": min((fold.max_drawdown_pct for fold in folds), default=0.0),
+        "trade_count": sum(fold.trade_count for fold in folds),
+        "folds": [fold.to_summary() for fold in folds],
+    }
+
+
 def _prepare_frame(frame: pd.DataFrame) -> pd.DataFrame:
     required = {
         "symbol",
@@ -356,6 +393,16 @@ def _grid_overrides(param_grid: dict[str, list[Any]]) -> list[dict[str, Any]]:
     keys = list(param_grid)
     values = [param_grid[key] for key in keys]
     return [dict(zip(keys, combo, strict=True)) for combo in product(*values)]
+
+
+def _median(values: list[float]) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / 2
 
 
 def _passes_stability_filters(

@@ -5,6 +5,7 @@ from quantitative_trading.lana.backtest import (
     StrategyParams,
     optimize_strategy,
     run_backtest,
+    walk_forward_validate,
 )
 from quantitative_trading.lana.models import RiskConfig
 
@@ -136,6 +137,33 @@ def test_optimize_strategy_can_filter_unstable_train_results() -> None:
     assert results
     assert all(result.train.return_pct >= 0.01 for result in results)
     assert all(result.train.trade_count >= 1 for result in results)
+
+
+def test_walk_forward_validate_reports_multiple_folds() -> None:
+    frame = _make_trending_frame(length=120)
+
+    validation = walk_forward_validate(
+        frame,
+        params=StrategyParams(
+            momentum_window=2,
+            volatility_window=2,
+            volume_window=2,
+            oi_window=2,
+            min_price_change_pct=1.0,
+            max_price_change_pct=20.0,
+            min_volatility_pct=0.1,
+            min_oi_change_pct=1.0,
+            min_volume_ratio=1.0,
+        ),
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+        window_bars=40,
+        step_bars=20,
+    )
+
+    assert validation["fold_count"] >= 4
+    assert validation["positive_fold_count"] == validation["fold_count"]
+    assert validation["total_return_pct"] > 0
 
 
 def _make_trending_frame(length: int = 18) -> pd.DataFrame:
