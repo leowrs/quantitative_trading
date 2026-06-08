@@ -945,3 +945,21 @@ Decision: promote the SOL/ADA/BCH short exit tuning. It improves the primary ret
 3-day, 5-day, and 10-day validation, improves the strict 3-day worst period versus the long early-loss
 baseline, and keeps 5-day/10-day fixed periods all positive. The 3-day harness still has two negative
 periods, so this is a stronger candidate, not final proof of stable profitability.
+
+### XRP Long Early-Loss Tightening
+
+A narrow scan tested symbol-specific long `early_exit_loss_pct` values for XRP and SOL while keeping
+ETH long at `0.02`. SOL thresholds from `0.02` to `0.03` did not change the validation summary. XRP
+`early_exit_loss_pct=0.01` improved the primary return metric on the 3-day and 10-day windows while
+leaving the 5-day window unchanged.
+
+| Window Set | Previous Return | New Return | Positive Periods | Negative Periods | Worst Period | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3d | 31.1274% | 31.1857% | 8 / 10 | 2 | -1.6592% | 46 |
+| 5d | 44.6451% | 44.6451% | 6 / 6 | 0 | 1.7029% | 51 |
+| 10d | 74.7503% | 75.1535% | 3 / 3 | 0 | 2.2152% | 79 |
+
+Decision: promote XRP long `early_exit_loss_pct=0.01`. This is a small return-first improvement and
+does not harm the 5-day/10-day fixed-period stability, but it makes the strict 3-day worst period
+deeper. Because return is the primary objective, the tradeoff is acceptable for the current research
+candidate, but the 3-day negative periods still need further work before calling the strategy stable.
