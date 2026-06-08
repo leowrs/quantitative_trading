@@ -544,10 +544,13 @@ def _max_drawdown_pct(equity_curve: list[float]) -> float:
 
 def _grid_overrides(param_grid: ParamGridSpec) -> list[dict[str, Any]]:
     if isinstance(param_grid, list):
+        grouped_overrides = [_grid_overrides(grid) for grid in param_grid]
         return [
             overrides
-            for grid in param_grid
-            for overrides in _grid_overrides(grid)
+            for index in range(max((len(group) for group in grouped_overrides), default=0))
+            for group in grouped_overrides
+            if index < len(group)
+            for overrides in [group[index]]
         ]
     keys = list(param_grid)
     values = [param_grid[key] for key in keys]

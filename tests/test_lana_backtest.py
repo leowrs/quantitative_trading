@@ -118,6 +118,38 @@ def test_optimize_strategy_can_limit_combination_count() -> None:
     assert len(results) == 4
 
 
+def test_optimize_strategy_interleaves_grouped_grid_when_limited() -> None:
+    frame = _make_trending_frame(length=80)
+
+    results = optimize_strategy(
+        frame,
+        base_params=StrategyParams(
+            momentum_window=2,
+            volatility_window=2,
+            volume_window=2,
+            oi_window=2,
+            min_price_change_pct=1.0,
+            max_price_change_pct=20.0,
+            min_volatility_pct=0.1,
+            min_oi_change_pct=1.0,
+            min_volume_ratio=1.0,
+            take_profit_pct=0.05,
+        ),
+        param_grid=[
+            {"side": ["long"], "take_profit_pct": [0.02, 0.04, 0.06]},
+            {"side": ["short"], "take_profit_pct": [0.02, 0.04, 0.06]},
+        ],
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+        split_ratio=0.6,
+        max_combinations=2,
+        min_train_return_pct=-999,
+    )
+
+    assert len(results) == 2
+    assert {result.params.side for result in results} == {"long", "short"}
+
+
 def test_optimize_strategy_can_filter_unstable_train_results() -> None:
     frame = _make_trending_frame(length=80)
 
