@@ -197,6 +197,7 @@ def _run_validate_multi_period(args: argparse.Namespace) -> dict[str, Any]:
         _run_validate_multi_symbol_window(args, start=start, end=end)
         for start, end in periods
     ]
+    subset_rankings = _summarize_period_subset_rankings(period_reports)
     return {
         "symbols": args.symbols,
         "interval": args.interval,
@@ -204,7 +205,8 @@ def _run_validate_multi_period(args: argparse.Namespace) -> dict[str, Any]:
         "params_json": args.params_json,
         "symbol_params_json": args.symbol_params_json or [],
         "summary": _summarize_period_reports(period_reports),
-        "subset_rankings": _summarize_period_subset_rankings(period_reports),
+        "subset_rankings": subset_rankings,
+        "risk_adjusted_subset_rankings": _rank_risk_adjusted_subsets(subset_rankings),
         "periods": period_reports,
     }
 
@@ -704,6 +706,10 @@ def _summarize_period_subset_rankings(
         worst_return_pct = summary["worst_return_pct"]
         if missing_period_count:
             worst_return_pct = min(worst_return_pct or 0.0, 0.0)
+        worst_return_pct = worst_return_pct or 0.0
+        positive_period_ratio = (
+            summary["positive_period_count"] / period_count if period_count else 0.0
+        )
         rankings.append(
             {
                 "symbols": summary["symbols"],
@@ -712,9 +718,7 @@ def _summarize_period_subset_rankings(
                 "missing_period_count": missing_period_count,
                 "positive_period_count": summary["positive_period_count"],
                 "negative_period_count": summary["negative_period_count"],
-                "positive_period_ratio": summary["positive_period_count"] / period_count
-                if period_count
-                else 0.0,
+                "positive_period_ratio": positive_period_ratio,
                 "zero_trade_period_count": zero_trade_period_count,
                 "nonzero_period_count": nonzero_period_count,
                 "positive_nonzero_period_ratio": summary["positive_period_count"]
@@ -723,7 +727,12 @@ def _summarize_period_subset_rankings(
                 else 0.0,
                 "total_return_pct": summary["total_return_pct"],
                 "median_return_pct": _median(period_returns),
-                "worst_return_pct": worst_return_pct or 0.0,
+                "worst_return_pct": worst_return_pct,
+                "stability_adjusted_return_pct": _stability_adjusted_return_pct(
+                    total_return_pct=float(summary["total_return_pct"]),
+                    positive_period_ratio=positive_period_ratio,
+                    worst_return_pct=worst_return_pct,
+                ),
                 "positive_fold_count": summary["positive_fold_count"],
                 "fold_count": total_fold_count,
                 "observed_fold_count": observed_fold_count,
@@ -747,6 +756,33 @@ def _summarize_period_subset_rankings(
         ),
         reverse=True,
     )
+
+
+def _rank_risk_adjusted_subsets(rankings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return sorted(
+        rankings,
+        key=lambda item: (
+            item["stability_adjusted_return_pct"],
+            -item["negative_period_count"],
+            item["positive_nonzero_period_ratio"],
+            item["positive_period_ratio"],
+            item["positive_fold_ratio"],
+            item["total_return_pct"],
+            item["median_return_pct"],
+            item["worst_return_pct"],
+            -item["zero_trade_period_count"],
+        ),
+        reverse=True,
+    )
+
+
+def _stability_adjusted_return_pct(
+    *,
+    total_return_pct: float,
+    positive_period_ratio: float,
+    worst_return_pct: float,
+) -> float:
+    return total_return_pct * positive_period_ratio + min(worst_return_pct, 0.0)
 
 
 def _build_parser() -> argparse.ArgumentParser:

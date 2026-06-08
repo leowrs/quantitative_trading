@@ -488,6 +488,68 @@ def test_research_cli_counts_missing_multi_period_subsets(
     assert bbb["worst_return_pct"] == 0.0
 
 
+def test_research_cli_reports_stability_adjusted_multi_period_rankings(
+    monkeypatch,
+    tmp_path: Path,
+    capsys,
+) -> None:
+    params_path = _write_params(tmp_path)
+    first_period_start_ms = int(pd.Timestamp("2026-01-01T00:00:00Z").timestamp() * 1000)
+
+    def fake_fetch_market_frame(symbol: str, *, interval: str, start_ms: int, end_ms: int):
+        next_frame = _market_frame_for_cli()
+        next_frame["symbol"] = symbol
+        next_frame["period_start_ms"] = start_ms
+        return next_frame
+
+    def fake_walk_forward_validate_portfolio(frame, **kwargs):
+        symbol = str(frame["symbol"].iloc[0])
+        period_start_ms = int(frame["period_start_ms"].iloc[0])
+        if symbol == "AAA/USDT:USDT":
+            return _portfolio_validation_summary([2.0], [1])
+        if period_start_ms == first_period_start_ms:
+            return _portfolio_validation_summary([-3.0], [1])
+        return _portfolio_validation_summary([8.0], [1])
+
+    monkeypatch.setattr(research_cli, "fetch_market_frame", fake_fetch_market_frame)
+    monkeypatch.setattr(
+        research_cli,
+        "walk_forward_validate_portfolio",
+        fake_walk_forward_validate_portfolio,
+    )
+
+    exit_code = research_cli.main(
+        [
+            "validate-multi-period",
+            "--symbols",
+            "AAA/USDT:USDT",
+            "BBB/USDT:USDT",
+            "--params-json",
+            str(params_path),
+            "--period",
+            "2026-01-01T00:00:00Z:2026-01-02T00:00:00Z",
+            "--period",
+            "2026-01-02T00:00:00Z:2026-01-03T00:00:00Z",
+            "--window-bars",
+            "30",
+            "--step-bars",
+            "15",
+        ]
+    )
+
+    assert exit_code == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["subset_rankings"][0]["symbols"] == ["AAA/USDT:USDT", "BBB/USDT:USDT"]
+
+    risk_adjusted = report["risk_adjusted_subset_rankings"]
+    assert risk_adjusted[0]["symbols"] == ["AAA/USDT:USDT"]
+    assert risk_adjusted[0]["negative_period_count"] == 0
+    assert risk_adjusted[0]["stability_adjusted_return_pct"] == 4.0
+    assert risk_adjusted[1]["symbols"] == ["AAA/USDT:USDT", "BBB/USDT:USDT"]
+    assert risk_adjusted[1]["negative_period_count"] == 1
+    assert risk_adjusted[1]["stability_adjusted_return_pct"] == 3.5
+
+
 def test_research_cli_reports_zero_trade_multi_periods(
     monkeypatch,
     tmp_path: Path,

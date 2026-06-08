@@ -817,3 +817,33 @@ whether the `2026-05-24..2026-05-30` loss pocket could be reduced without broad 
 Decision: do not promote any DOT/BCH single-parameter variant. The 3-day loss pocket appears to be a
 broader adverse-regime issue rather than a simple threshold miss. Future work should test explicit
 portfolio/regime gates instead of tightening individual symbol thresholds in isolation.
+
+### Risk-Adjusted Subset Ranking
+
+`validate-multi-period` now reports a second subset list, `risk_adjusted_subset_rankings`, alongside
+the existing return-first `subset_rankings`. The return-first ranking is unchanged. The new
+`stability_adjusted_return_pct` score is:
+
+`total_return_pct * positive_period_ratio + min(worst_return_pct, 0)`
+
+This keeps return important while penalizing portfolios with more negative fixed periods and deeper
+worst-period losses. The goal is to make stability tradeoffs visible during research, not to replace
+the primary return ranking.
+
+3-day stress check, top return-first versus risk-adjusted subsets:
+
+| Rank Type | Symbols | Return | Stability-Adjusted Return | Positive Periods | Negative Periods | Worst Period | Trades |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| return #1 | XRP SOL ETH ADA LINK BCH DOT | 28.2021% | 21.0068% | 8 / 10 | 2 | -1.5549% | 42 |
+| return #2 | XRP SOL ADA LINK BCH DOT | 27.4962% | 20.4421% | 8 / 10 | 2 | -1.5549% | 41 |
+| return #3 | XRP SOL ETH ADA BCH DOT | 26.5640% | 19.6963% | 8 / 10 | 2 | -1.5549% | 39 |
+| risk-adjusted #1 | XRP SOL ETH ADA LINK BCH DOT | 28.2021% | 21.0068% | 8 / 10 | 2 | -1.5549% | 42 |
+| risk-adjusted #2 | XRP SOL ADA LINK BCH DOT | 27.4962% | 20.4421% | 8 / 10 | 2 | -1.5549% | 41 |
+| risk-adjusted #3 | SOL ETH ADA LINK BCH DOT | 25.9651% | 19.7696% | 8 / 10 | 2 | -1.0026% | 37 |
+
+Interpretation: the full 7-symbol portfolio remains first under both rankings, so this change does
+not justify replacing the current leader. It does reveal a useful tradeoff candidate:
+`SOL+ETH+ADA+LINK+BCH+DOT` gives up about 2.2369 percentage points of total 3-day stress return
+versus the full portfolio, but its worst fixed period is shallower by about 0.5523 percentage points.
+This is a better diagnostic lens for the next regime-gate test than another isolated symbol
+threshold tweak.
