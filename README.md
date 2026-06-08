@@ -89,17 +89,17 @@ lana-research validate-multi-period `
   --period "2026-05-19T19:30:00Z:2026-05-29T19:30:00Z" `
   --period "2026-05-29T19:30:00Z:2026-06-08T19:30:00Z" `
   --params-json examples\xrp_candidate_trend_filtered.json examples\xrp_candidate_short_trend.json `
-  --symbol-params-json SOL/USDT:USDT=examples\sol_candidate_long_trend.json,examples\sol_candidate_short_trend.json `
+  --symbol-params-json XRP/USDT:USDT=examples\xrp_candidate_long_breakout.json,examples\xrp_candidate_short_trend.json `
+  --symbol-params-json SOL/USDT:USDT=examples\sol_candidate_long_hold48.json,examples\sol_candidate_short_trend.json `
   --symbol-params-json ETH/USDT:USDT=examples\eth_candidate_long_breakout.json,examples\xrp_candidate_short_trend.json `
   --window-bars 480 --step-bars 240 `
   --max-subset-size 3 `
-  --output reports\multi_period_xrp_sol_eth_eth_breakout_20260509_20260608.json
+  --output reports\multi_period_xrp_sol_eth_stability_breakout_20260509_20260608.json
 ```
 
-This keeps XRP on the default parameter files, applies the SOL-specific long/short candidates, and
-applies an ETH long breakout continuation candidate. Treat these reports as research evidence, not
-live-trading approval; the multi-period report includes cross-period subset rankings and
-missing-period counts.
+This applies symbol-specific long candidates for XRP, SOL, and ETH while keeping the current short
+candidates. Treat these reports as research evidence, not live-trading approval; the multi-period
+report includes cross-period subset rankings and missing-period counts.
 
 ## Framework Boundaries
 

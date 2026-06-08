@@ -442,3 +442,61 @@ Interpretation: ETH long breakout is the current return leader and also improves
 trade count versus the SOL-specific baseline. It still does not satisfy the stability goal because
 the middle period remains negative with 0 / 3 positive folds. Keep it as the current best candidate,
 but continue iterating on regime or continuation filters before calling the strategy stable.
+
+### Stable Breakout Portfolio Candidate
+
+New stability candidate:
+
+- XRP long: `examples/xrp_candidate_long_breakout.json`
+- XRP short: `examples/xrp_candidate_short_trend.json`
+- SOL long: `examples/sol_candidate_long_hold48.json`
+- SOL short: `examples/sol_candidate_short_trend.json`
+- ETH long: `examples/eth_candidate_long_breakout.json`
+- ETH short: `examples/xrp_candidate_short_trend.json`
+
+Validation command:
+
+```powershell
+lana-research validate-multi-period `
+  --symbols XRP/USDT:USDT SOL/USDT:USDT ETH/USDT:USDT `
+  --interval 15m `
+  --period "2026-05-09T19:30:00Z:2026-05-19T19:30:00Z" `
+  --period "2026-05-19T19:30:00Z:2026-05-29T19:30:00Z" `
+  --period "2026-05-29T19:30:00Z:2026-06-08T19:30:00Z" `
+  --params-json examples\xrp_candidate_trend_filtered.json examples\xrp_candidate_short_trend.json `
+  --symbol-params-json XRP/USDT:USDT=examples\xrp_candidate_long_breakout.json,examples\xrp_candidate_short_trend.json `
+  --symbol-params-json SOL/USDT:USDT=examples\sol_candidate_long_hold48.json,examples\sol_candidate_short_trend.json `
+  --symbol-params-json ETH/USDT:USDT=examples\eth_candidate_long_breakout.json,examples\xrp_candidate_short_trend.json `
+  --window-bars 480 --step-bars 240 `
+  --max-subset-size 3
+```
+
+Comparison:
+
+| Candidate | Total Return | Positive Periods | Positive Folds | Worst Period | Worst Fold | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ETH long breakout return leader | 29.8404% | 2 / 3 | 5 / 9 | -1.2928% | -0.7357% | 35 |
+| Stable breakout portfolio | 28.5293% | 3 / 3 | 7 / 9 | 0.0018% | -0.1938% | 32 |
+
+Period breakdown:
+
+| Period | Total Return | Positive Folds | Median Fold | Worst Fold | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2026-05-09..2026-05-19 | 2.3178% | 2 / 3 | 0.2688% | 0.0000% | 7 |
+| 2026-05-19..2026-05-29 | 0.0018% | 2 / 3 | 0.0404% | -0.1938% | 7 |
+| 2026-05-29..2026-06-08 | 26.2096% | 3 / 3 | 9.7701% | 5.1137% | 18 |
+
+Subset ranking:
+
+| Symbols | Total Return | Positive Periods | Positive Folds | Median Period | Worst Fold | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| XRP + SOL + ETH | 28.5293% | 3 / 3 | 7 / 9 | 2.3178% | -0.1938% | 32 |
+| XRP + SOL | 24.6557% | 3 / 3 | 7 / 9 | 2.3178% | -0.1938% | 30 |
+| SOL + ETH | 24.3228% | 3 / 3 | 6 / 9 | 0.5310% | -0.1938% | 26 |
+| SOL | 20.4492% | 3 / 3 | 6 / 9 | 0.5310% | -0.1938% | 24 |
+
+Interpretation: this is the strongest stability evidence so far: all three fixed periods are
+positive, positive folds improve to 7 / 9, worst fold improves sharply, and total return remains close
+to the return leader. The middle period is only barely positive, so the result still needs more
+out-of-sample evidence as new Binance OI history becomes available before calling the strategy
+stable.
