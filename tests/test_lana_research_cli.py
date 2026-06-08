@@ -182,6 +182,7 @@ def test_research_cli_returns_multi_symbol_validation(monkeypatch, tmp_path: Pat
     report = json.loads(capsys.readouterr().out)
     assert report["walk_forward"]["symbol_count"] == 2
     assert report["walk_forward"]["fold_count"] > 1
+    assert report["subset_rankings"][0]["symbols"]
 
 
 def _market_frame_for_cli():

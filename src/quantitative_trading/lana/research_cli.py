@@ -7,6 +7,7 @@ import json
 import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -211,6 +212,7 @@ def _run_validate_multi_symbol(args: argparse.Namespace) -> dict[str, Any]:
         symbol_reports.append({"symbol": symbol, "bars": len(frame), "walk_forward": validation})
 
     combined = _combine_symbol_walk_forward(symbol_reports)
+    subset_rankings = _rank_symbol_subsets(symbol_reports, max_subset_size=args.max_subset_size)
     return {
         "symbols": args.symbols,
         "interval": args.interval,
@@ -218,6 +220,7 @@ def _run_validate_multi_symbol(args: argparse.Namespace) -> dict[str, Any]:
         "end": end.isoformat(),
         "params": [params.__dict__ for params in strategies],
         "walk_forward": combined,
+        "subset_rankings": subset_rankings,
         "symbols_detail": symbol_reports,
     }
 
@@ -338,6 +341,41 @@ def _combine_symbol_walk_forward(symbol_reports: list[dict[str, Any]]) -> dict[s
     }
 
 
+def _rank_symbol_subsets(
+    symbol_reports: list[dict[str, Any]],
+    *,
+    max_subset_size: int | None = None,
+) -> list[dict[str, Any]]:
+    if max_subset_size is not None and max_subset_size <= 0:
+        raise ValueError("max_subset_size must be positive when provided")
+    upper = max_subset_size or len(symbol_reports)
+    rankings = []
+    for size in range(1, min(len(symbol_reports), upper) + 1):
+        for subset in combinations(symbol_reports, size):
+            combined = _combine_symbol_walk_forward(list(subset))
+            rankings.append(
+                {
+                    "symbols": [report["symbol"] for report in subset],
+                    "total_return_pct": combined["total_return_pct"],
+                    "positive_fold_count": combined["positive_fold_count"],
+                    "positive_fold_ratio": combined["positive_fold_ratio"],
+                    "median_return_pct": combined["median_return_pct"],
+                    "worst_return_pct": combined["worst_return_pct"],
+                    "trade_count": combined["trade_count"],
+                }
+            )
+    return sorted(
+        rankings,
+        key=lambda item: (
+            item["total_return_pct"],
+            item["positive_fold_ratio"],
+            item["median_return_pct"],
+            item["worst_return_pct"],
+        ),
+        reverse=True,
+    )
+
+
 def _median(values: list[float]) -> float:
     if not values:
         return 0.0
@@ -445,6 +483,7 @@ def _build_parser() -> argparse.ArgumentParser:
     multi.add_argument("--max-notional-usdt", type=float, default=5_000)
     multi.add_argument("--fee-rate", type=float, default=0.0004)
     multi.add_argument("--slippage-pct", type=float, default=0.0005)
+    multi.add_argument("--max-subset-size", type=int, default=None)
     multi.add_argument("--output", default=None)
     return parser
 
