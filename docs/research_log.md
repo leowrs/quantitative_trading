@@ -215,3 +215,29 @@ Same long/short parameter files, 30d walk-forward.
 Interpretation: XRP + SOL is currently the better stability baseline, while XRP + SOL + ETH has the
 highest return. Because the objective prioritizes return, the three-symbol portfolio remains the
 leader, but XRP + SOL is the cleaner candidate for the next risk-filter iteration.
+
+### Symbol-Level Filter Check
+
+Fixed validation window:
+
+```text
+start=2026-05-09T19:30:00Z
+end=2026-06-08T19:30:00Z
+interval=15m
+window_bars=480
+step_bars=240
+```
+
+Same long/short parameter files, with `validate-multi-symbol` symbol filters.
+
+| Filter | Symbols Kept | Total Return | Positive Folds | Median Fold | Worst Fold | Trades |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| none | XRP + SOL + ETH | 11.5198% | 6 / 11 | 0.0484% | -1.4306% | 27 |
+| return >= 0%, positive fold ratio >= 0.40 | XRP | 5.0926% | 5 / 11 | 0.0000% | -0.4071% | 9 |
+| return >= 4%, positive fold ratio >= 0.25 | XRP + SOL | 9.0947% | 6 / 11 | 0.3189% | -0.8363% | 20 |
+
+Interpretation: symbol-level filtering is useful as a risk/stability lens but does not beat the
+unfiltered three-symbol portfolio on the primary objective, total return. The `return >= 4%` /
+`positive fold ratio >= 0.25` filter removes ETH and improves median and worst-fold returns, making
+XRP + SOL the cleaner stability candidate. The unfiltered XRP + SOL + ETH portfolio remains the
+return leader and should stay in the candidate set until symbol-specific parameters are tested.
