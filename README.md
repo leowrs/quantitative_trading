@@ -79,6 +79,22 @@ lana-research optimize `
 
 The optimizer ranks by sample-out return first. Win rate is reported as a secondary diagnostic.
 
+Validate a multi-symbol candidate while overriding one symbol's parameter files:
+
+```powershell
+lana-research validate-multi-symbol `
+  --symbols XRP/USDT:USDT SOL/USDT:USDT ETH/USDT:USDT `
+  --interval 15m `
+  --start 2026-05-09T19:30:00Z --end 2026-06-08T19:30:00Z `
+  --params-json examples\xrp_candidate_trend_filtered.json examples\xrp_candidate_short_trend.json `
+  --symbol-params-json SOL/USDT:USDT=examples\sol_candidate_long_trend.json,examples\sol_candidate_short_trend.json `
+  --window-bars 480 --step-bars 240 `
+  --output reports\xrp_sol_eth_symbol_specific_validation.json
+```
+
+This keeps XRP/ETH on the default parameter files and applies the SOL-specific long/short
+candidates. Treat these reports as research evidence, not live-trading approval.
+
 ## Framework Boundaries
 
 ```text

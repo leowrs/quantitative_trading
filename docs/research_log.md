@@ -241,3 +241,41 @@ unfiltered three-symbol portfolio on the primary objective, total return. The `r
 `positive fold ratio >= 0.25` filter removes ETH and improves median and worst-fold returns, making
 XRP + SOL the cleaner stability candidate. The unfiltered XRP + SOL + ETH portfolio remains the
 return leader and should stay in the candidate set until symbol-specific parameters are tested.
+
+### SOL Symbol-Specific Parameters
+
+Fixed validation window:
+
+```text
+start=2026-05-09T19:30:00Z
+end=2026-06-08T19:30:00Z
+interval=15m
+window_bars=480
+step_bars=240
+```
+
+XRP and ETH used the default XRP-derived long/short parameter files. SOL used:
+
+- `examples/sol_candidate_long_trend.json`
+- `examples/sol_candidate_short_trend.json`
+
+| Portfolio | Total Return | Positive Folds | Median Fold | Worst Fold | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| XRP + SOL + ETH, shared XRP params | 11.5198% | 6 / 11 | 0.0484% | -1.4306% | 27 |
+| XRP + SOL + ETH, SOL-specific params | 29.4704% | 7 / 11 | 0.3554% | -1.0382% | 45 |
+
+Subset ranking with SOL-specific params:
+
+| Symbols | Total Return | Positive Folds | Median Fold | Worst Fold | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| XRP + SOL + ETH | 29.4704% | 7 / 11 | 0.3554% | -1.0382% | 45 |
+| XRP + SOL | 27.0453% | 7 / 11 | 0.4204% | -1.0382% | 38 |
+| SOL + ETH | 24.3778% | 5 / 11 | 0.0000% | -1.2731% | 36 |
+| SOL | 21.9526% | 7 / 11 | 0.0442% | -1.0382% | 29 |
+
+Interpretation: symbol-specific SOL parameters are the strongest improvement so far by the primary
+metric, total return, and they also improve positive-fold count, median fold return, and worst fold
+versus the shared-parameter three-symbol baseline. ETH-specific parameters raised total return in a
+separate experiment but worsened positive-fold ratio, median fold return, and worst fold, so ETH
+remains on the shared parameters for the current candidate. This is still only a 30-day, 11-fold
+walk-forward result and is not enough to claim stable profitability.
