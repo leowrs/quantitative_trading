@@ -24,6 +24,8 @@ def test_research_cli_returns_optimization_report(monkeypatch, capsys) -> None:
             "10",
             "--top",
             "1",
+            "--max-combinations",
+            "2",
         ]
     )
 

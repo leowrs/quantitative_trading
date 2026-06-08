@@ -97,6 +97,7 @@ def _run_optimize(args: argparse.Namespace) -> dict[str, Any]:
         risk=risk,
         config=config,
         split_ratio=args.split_ratio,
+        max_combinations=args.max_combinations,
     )
     top = results[: args.top]
     return {
@@ -105,6 +106,11 @@ def _run_optimize(args: argparse.Namespace) -> dict[str, Any]:
         "start": start.isoformat(),
         "end": end.isoformat(),
         "bars": len(frame),
+        "grid_combinations_requested": _count_combinations(grid),
+        "grid_combinations_evaluated": min(
+            _count_combinations(grid),
+            args.max_combinations or _count_combinations(grid),
+        ),
         "ranking_metric": "test.return_pct desc, then max_drawdown_pct/trade_count/win_rate",
         "stable_profit_candidate": _is_stable_candidate(top[0]) if top else False,
         "top": [result.to_summary() for result in top],
@@ -128,6 +134,13 @@ def _is_stable_candidate(result: Any) -> bool:
         and result.test.trade_count >= 3
         and result.test.max_drawdown_pct > -15
     )
+
+
+def _count_combinations(grid: dict[str, list[Any]]) -> int:
+    total = 1
+    for values in grid.values():
+        total *= len(values)
+    return total
 
 
 def _parse_datetime(value: str) -> datetime:
@@ -162,6 +175,7 @@ def _build_parser() -> argparse.ArgumentParser:
     optimize.add_argument("--min-volume-ratio", type=float, default=1.0)
     optimize.add_argument("--min-bars", type=int, default=200)
     optimize.add_argument("--grid-json", default=None)
+    optimize.add_argument("--max-combinations", type=int, default=None)
     optimize.add_argument("--top", type=int, default=10)
     optimize.add_argument("--output", default=None)
     return parser

@@ -187,6 +187,7 @@ def optimize_strategy(
     risk: RiskConfig,
     config: BacktestConfig,
     split_ratio: float = 0.7,
+    max_combinations: int | None = None,
 ) -> list[OptimizationResult]:
     """Grid-search params and rank primarily by test return."""
 
@@ -200,7 +201,13 @@ def optimize_strategy(
     train_frame = prepared.iloc[:split_at]
     test_frame = prepared.iloc[split_at:]
     results = []
-    for overrides in _grid_overrides(param_grid):
+    combinations = _grid_overrides(param_grid)
+    if max_combinations is not None:
+        if max_combinations <= 0:
+            raise ValueError("max_combinations must be positive when provided")
+        combinations = combinations[:max_combinations]
+
+    for overrides in combinations:
         params = replace(base_params, **overrides)
         train = run_backtest(train_frame, params=params, risk=risk, config=config)
         test = run_backtest(test_frame, params=params, risk=risk, config=config)

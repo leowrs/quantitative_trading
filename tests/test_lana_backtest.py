@@ -95,6 +95,26 @@ def test_optimize_strategy_sorts_by_test_return_before_win_rate() -> None:
     assert results[0].test.return_pct >= results[1].test.return_pct
 
 
+def test_optimize_strategy_can_limit_combination_count() -> None:
+    frame = _make_trending_frame(length=80)
+
+    results = optimize_strategy(
+        frame,
+        base_params=StrategyParams(),
+        param_grid={
+            "momentum_window": [2, 4, 8],
+            "oi_window": [2, 4, 8],
+            "take_profit_pct": [0.03, 0.06],
+        },
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+        split_ratio=0.6,
+        max_combinations=4,
+    )
+
+    assert len(results) == 4
+
+
 def _make_trending_frame(length: int = 18) -> pd.DataFrame:
     index = pd.date_range("2026-01-01", periods=length, freq="15min", tz="UTC")
     close = [100 + i * 1.5 for i in range(length)]
