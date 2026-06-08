@@ -185,6 +185,140 @@ def test_research_cli_returns_multi_symbol_validation(monkeypatch, tmp_path: Pat
     assert report["subset_rankings"][0]["symbols"]
 
 
+def test_research_cli_filters_multi_symbol_validation(monkeypatch, tmp_path: Path, capsys) -> None:
+    params_path = _write_params(tmp_path)
+
+    def fake_fetch_market_frame(symbol: str, *, interval: str, start_ms: int, end_ms: int):
+        next_frame = _market_frame_for_cli()
+        next_frame["symbol"] = symbol
+        return next_frame
+
+    def fake_walk_forward_validate_portfolio(frame, **kwargs):
+        symbol = str(frame["symbol"].iloc[0])
+        if symbol == "AAA/USDT:USDT":
+            return _portfolio_validation_summary([2.0, 1.5], [1, 1])
+        return _portfolio_validation_summary([-1.0, 0.2], [1, 0])
+
+    monkeypatch.setattr(research_cli, "fetch_market_frame", fake_fetch_market_frame)
+    monkeypatch.setattr(
+        research_cli,
+        "walk_forward_validate_portfolio",
+        fake_walk_forward_validate_portfolio,
+    )
+
+    exit_code = research_cli.main(
+        [
+            "validate-multi-symbol",
+            "--symbols",
+            "AAA/USDT:USDT",
+            "BBB/USDT:USDT",
+            "--params-json",
+            str(params_path),
+            "--window-bars",
+            "30",
+            "--step-bars",
+            "15",
+            "--min-symbol-total-return-pct",
+            "0",
+            "--min-symbol-positive-fold-ratio",
+            "0.5",
+        ]
+    )
+
+    assert exit_code == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["input_symbols"] == ["AAA/USDT:USDT", "BBB/USDT:USDT"]
+    assert report["symbols"] == ["AAA/USDT:USDT"]
+    assert report["walk_forward"]["symbol_count"] == 1
+    assert report["symbols_detail"][0]["symbol"] == "AAA/USDT:USDT"
+    assert report["excluded_symbols"][0]["symbol"] == "BBB/USDT:USDT"
+
+
+def test_research_cli_errors_when_symbol_filters_remove_all(
+    monkeypatch,
+    tmp_path: Path,
+    capsys,
+) -> None:
+    params_path = _write_params(tmp_path)
+
+    def fake_fetch_market_frame(symbol: str, *, interval: str, start_ms: int, end_ms: int):
+        next_frame = _market_frame_for_cli()
+        next_frame["symbol"] = symbol
+        return next_frame
+
+    def fake_walk_forward_validate_portfolio(frame, **kwargs):
+        return _portfolio_validation_summary([-1.0, 0.0], [1, 0])
+
+    monkeypatch.setattr(research_cli, "fetch_market_frame", fake_fetch_market_frame)
+    monkeypatch.setattr(
+        research_cli,
+        "walk_forward_validate_portfolio",
+        fake_walk_forward_validate_portfolio,
+    )
+
+    exit_code = research_cli.main(
+        [
+            "validate-multi-symbol",
+            "--symbols",
+            "AAA/USDT:USDT",
+            "BBB/USDT:USDT",
+            "--params-json",
+            str(params_path),
+            "--min-symbol-total-return-pct",
+            "0",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "all symbols were filtered out" in captured.err
+
+
+def _write_params(tmp_path: Path) -> Path:
+    params_path = tmp_path / "params.json"
+    params_path.write_text(
+        json.dumps(
+            {
+                "momentum_window": 2,
+                "volatility_window": 2,
+                "volume_window": 2,
+                "oi_window": 2,
+                "min_price_change_pct": 1.0,
+                "max_price_change_pct": 20.0,
+                "min_volatility_pct": 0.1,
+                "min_oi_change_pct": 1.0,
+                "min_volume_ratio": 1.0,
+                "max_hold_bars": 8,
+                "take_profit_pct": 0.03,
+            }
+        ),
+        encoding="utf-8",
+    )
+    return params_path
+
+
+def _portfolio_validation_summary(
+    returns: list[float],
+    trade_counts: list[int],
+) -> dict[str, object]:
+    positives = [value for value in returns if value > 0]
+    return {
+        "strategy_count": 1,
+        "fold_count": len(returns),
+        "positive_fold_count": len(positives),
+        "positive_fold_ratio": len(positives) / len(returns),
+        "total_return_pct": sum(returns),
+        "median_return_pct": sum(returns) / len(returns),
+        "worst_return_pct": min(returns),
+        "max_drawdown_pct": min(min(returns), 0.0),
+        "trade_count": sum(trade_counts),
+        "folds": [
+            {"return_pct": return_pct, "trade_count": trade_count}
+            for return_pct, trade_count in zip(returns, trade_counts, strict=True)
+        ],
+    }
+
+
 def _market_frame_for_cli():
     length = 80
     index = pd.date_range("2026-01-01", periods=length, freq="15min", tz="UTC")

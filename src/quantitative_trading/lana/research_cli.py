@@ -211,17 +211,36 @@ def _run_validate_multi_symbol(args: argparse.Namespace) -> dict[str, Any]:
         )
         symbol_reports.append({"symbol": symbol, "bars": len(frame), "walk_forward": validation})
 
-    combined = _combine_symbol_walk_forward(symbol_reports)
-    subset_rankings = _rank_symbol_subsets(symbol_reports, max_subset_size=args.max_subset_size)
+    selected_symbol_reports, excluded_symbols = _filter_symbol_reports(
+        symbol_reports,
+        min_total_return_pct=args.min_symbol_total_return_pct,
+        min_positive_fold_ratio=args.min_symbol_positive_fold_ratio,
+        min_trade_count=args.min_symbol_trades,
+    )
+    if not selected_symbol_reports:
+        raise ValueError("all symbols were filtered out by symbol-level thresholds")
+
+    combined = _combine_symbol_walk_forward(selected_symbol_reports)
+    subset_rankings = _rank_symbol_subsets(
+        selected_symbol_reports,
+        max_subset_size=args.max_subset_size,
+    )
     return {
-        "symbols": args.symbols,
+        "input_symbols": args.symbols,
+        "symbols": [report["symbol"] for report in selected_symbol_reports],
         "interval": args.interval,
         "start": start.isoformat(),
         "end": end.isoformat(),
         "params": [params.__dict__ for params in strategies],
+        "symbol_filters": {
+            "min_total_return_pct": args.min_symbol_total_return_pct,
+            "min_positive_fold_ratio": args.min_symbol_positive_fold_ratio,
+            "min_trade_count": args.min_symbol_trades,
+        },
         "walk_forward": combined,
         "subset_rankings": subset_rankings,
-        "symbols_detail": symbol_reports,
+        "symbols_detail": selected_symbol_reports,
+        "excluded_symbols": excluded_symbols,
     }
 
 
@@ -339,6 +358,58 @@ def _combine_symbol_walk_forward(symbol_reports: list[dict[str, Any]]) -> dict[s
         "trade_count": sum(int(fold["trade_count"]) for fold in folds),
         "folds": folds,
     }
+
+
+def _filter_symbol_reports(
+    symbol_reports: list[dict[str, Any]],
+    *,
+    min_total_return_pct: float | None,
+    min_positive_fold_ratio: float | None,
+    min_trade_count: int | None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    if min_positive_fold_ratio is not None and not 0 <= min_positive_fold_ratio <= 1:
+        raise ValueError("min_symbol_positive_fold_ratio must be between 0 and 1")
+    if min_trade_count is not None and min_trade_count < 0:
+        raise ValueError("min_symbol_trades must be non-negative")
+
+    selected = []
+    excluded = []
+    for report in symbol_reports:
+        reasons = _symbol_filter_reasons(
+            report,
+            min_total_return_pct=min_total_return_pct,
+            min_positive_fold_ratio=min_positive_fold_ratio,
+            min_trade_count=min_trade_count,
+        )
+        if reasons:
+            excluded.append({"symbol": report["symbol"], "reasons": reasons, "report": report})
+        else:
+            selected.append(report)
+    return selected, excluded
+
+
+def _symbol_filter_reasons(
+    report: dict[str, Any],
+    *,
+    min_total_return_pct: float | None,
+    min_positive_fold_ratio: float | None,
+    min_trade_count: int | None,
+) -> list[str]:
+    walk_forward = report["walk_forward"]
+    reasons = []
+    if (
+        min_total_return_pct is not None
+        and float(walk_forward["total_return_pct"]) < min_total_return_pct
+    ):
+        reasons.append("total_return_pct")
+    if (
+        min_positive_fold_ratio is not None
+        and float(walk_forward["positive_fold_ratio"]) < min_positive_fold_ratio
+    ):
+        reasons.append("positive_fold_ratio")
+    if min_trade_count is not None and int(walk_forward["trade_count"]) < min_trade_count:
+        reasons.append("trade_count")
+    return reasons
 
 
 def _rank_symbol_subsets(
@@ -484,6 +555,9 @@ def _build_parser() -> argparse.ArgumentParser:
     multi.add_argument("--fee-rate", type=float, default=0.0004)
     multi.add_argument("--slippage-pct", type=float, default=0.0005)
     multi.add_argument("--max-subset-size", type=int, default=None)
+    multi.add_argument("--min-symbol-total-return-pct", type=float, default=None)
+    multi.add_argument("--min-symbol-positive-fold-ratio", type=float, default=None)
+    multi.add_argument("--min-symbol-trades", type=int, default=None)
     multi.add_argument("--output", default=None)
     return parser
 
