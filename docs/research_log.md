@@ -691,3 +691,65 @@ Decision: keep the full expanded portfolio as the return leader. The ADA-free su
 stability fallback, but it sacrifices too much 10-day return and reintroduces a 5-day zero-trade
 window. The next improvement should target the single ADA losing trade more precisely rather than
 dropping ADA wholesale.
+
+### BCH/DOT Expansion And SUI Rejection
+
+The grouped directional grid was extended to SUI, BCH, LTC, and DOT. LTC produced no candidate under
+the train/test stability filters. SUI had strong train/test optimization output but introduced a
+larger 5-day loss when added to the full portfolio. BCH and DOT improved the portfolio and survived
+subset validation.
+
+Optimization evidence:
+
+| Symbol | Candidate | Train Return | Train Trades | Test Return | Test Trades | Test Drawdown |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| SUI | short trend | 1.2666% | 7 | 9.7193% | 4 | 0.0000% |
+| BCH | short trend | 0.7505% | 3 | 5.9895% | 3 | 0.0000% |
+| DOT | short trend | 0.3717% | 6 | 4.5226% | 5 | -1.5366% |
+| LTC | none | n/a | n/a | n/a | n/a | n/a |
+
+8-symbol validation (`XRP + SOL + ETH + ADA + LINK + SUI + BCH + DOT`) improved raw return but
+worsened the 5-day losing period:
+
+| Window | Total Return | Positive Periods | Zero-Trade Periods | Worst Period | Positive Folds | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5d | 49.4105% | 5 / 6 | 0 | -1.1658% | 5 / 6 | 59 |
+| 10d | 91.3157% | 3 / 3 | 0 | 3.5865% | 7 / 9 | 91 |
+
+The best stability subset excludes SUI:
+
+```text
+XRP + SOL + ETH + ADA + LINK + BCH + DOT
+```
+
+7-symbol validation:
+
+| Window | Total Return | Positive Periods | Zero-Trade Periods | Worst Period | Positive Folds | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5d | 41.2222% | 6 / 6 | 0 | 1.0289% | 6 / 6 | 48 |
+| 10d | 74.2088% | 3 / 3 | 0 | 2.2152% | 8 / 9 | 73 |
+
+5-day period breakdown:
+
+| Period | Total Return | Positive Folds | Median Fold | Worst Fold | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2026-05-09..2026-05-14 | 2.0491% | 1 / 1 | 2.0491% | 2.0491% | 4 |
+| 2026-05-14..2026-05-19 | 1.0289% | 1 / 1 | 1.0289% | 1.0289% | 4 |
+| 2026-05-19..2026-05-24 | 2.1139% | 1 / 1 | 2.1139% | 2.1139% | 4 |
+| 2026-05-24..2026-05-29 | 1.7029% | 1 / 1 | 1.7029% | 1.7029% | 9 |
+| 2026-05-29..2026-06-03 | 8.8758% | 1 / 1 | 8.8758% | 8.8758% | 10 |
+| 2026-06-03..2026-06-08 | 25.4516% | 1 / 1 | 25.4516% | 25.4516% | 17 |
+
+10-day period breakdown:
+
+| Period | Total Return | Positive Folds | Median Fold | Worst Fold | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2026-05-09..2026-05-19 | 4.5006% | 3 / 3 | 1.4227% | 1.0289% | 12 |
+| 2026-05-19..2026-05-29 | 2.2152% | 2 / 3 | 1.7029% | -1.6017% | 18 |
+| 2026-05-29..2026-06-08 | 67.4931% | 3 / 3 | 25.4516% | 8.8758% | 43 |
+
+Decision: promote BCH and DOT short candidates and reject SUI from the current stable portfolio.
+This is the strongest stability evidence so far: the 7-symbol subset is positive in every fixed
+5-day and 10-day period tested, has no zero-trade periods, and materially improves total return over
+the prior 5-symbol leader. It still needs future out-of-sample validation as Binance public OI
+history advances before being called a stable production strategy.
