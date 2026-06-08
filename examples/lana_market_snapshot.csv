@@ -1,0 +1,4 @@
+symbol,social_mentions,social_rank,price_change_pct,volatility_pct,open_interest_change_pct,open_interest_usdt,volume_usdt,last_price
+HIGH/USDT,850,8,8.5,7.2,22,7275000,97380000,0.2833
+QUIET/USDT,20,400,12,8,28,900000,4000000,1.25
+CHASE/USDT,900,5,42,12,25,4000000,80000000,2

@@ -1,0 +1,175 @@
+"""Research CLI for real-data backtests and return-first optimization."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+from quantitative_trading.lana.backtest import (
+    BacktestConfig,
+    StrategyParams,
+    optimize_strategy,
+)
+from quantitative_trading.lana.models import RiskConfig
+from quantitative_trading.lana.providers.binance_market_data import fetch_market_frame
+
+DEFAULT_PARAM_GRID: dict[str, list[Any]] = {
+    "momentum_window": [8, 16, 32],
+    "oi_window": [8, 16, 32],
+    "min_price_change_pct": [0.8, 1.5, 2.5],
+    "max_price_change_pct": [8.0, 12.0, 18.0],
+    "min_oi_change_pct": [1.5, 3.0, 5.0],
+    "take_profit_pct": [0.03, 0.06, 0.10],
+    "max_hold_bars": [16, 32, 64],
+}
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = _build_parser()
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return int(exc.code)
+
+    try:
+        if args.command == "optimize":
+            report = _run_optimize(args)
+        else:
+            _print_error(f"unknown command: {args.command}")
+            return 2
+    except (OSError, ValueError) as exc:
+        _print_error(str(exc))
+        return 1
+
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    if args.output:
+        output_path = Path(args.output)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    return 0
+
+
+def _run_optimize(args: argparse.Namespace) -> dict[str, Any]:
+    end = _parse_datetime(args.end) if args.end else datetime.now(tz=UTC)
+    start = _parse_datetime(args.start) if args.start else end - timedelta(days=args.days)
+    if start >= end:
+        raise ValueError("start must be before end")
+
+    start_ms = int(start.timestamp() * 1000)
+    end_ms = int(end.timestamp() * 1000)
+    frame = fetch_market_frame(
+        args.symbol,
+        interval=args.interval,
+        start_ms=start_ms,
+        end_ms=end_ms,
+    )
+    if len(frame) < args.min_bars:
+        raise ValueError(f"not enough merged bars for backtest: {len(frame)} < {args.min_bars}")
+
+    grid = _grid_from_args(args)
+    risk = RiskConfig(
+        max_loss_usdt=args.max_loss_usdt,
+        stop_loss_pct=args.stop_loss_pct,
+        max_notional_usdt=args.max_notional_usdt,
+    )
+    config = BacktestConfig(
+        initial_equity=args.initial_equity,
+        fee_rate=args.fee_rate,
+        slippage_pct=args.slippage_pct,
+    )
+    base_params = StrategyParams(
+        volatility_window=args.volatility_window,
+        volume_window=args.volume_window,
+        min_volatility_pct=args.min_volatility_pct,
+        min_volume_ratio=args.min_volume_ratio,
+    )
+    results = optimize_strategy(
+        frame,
+        base_params=base_params,
+        param_grid=grid,
+        risk=risk,
+        config=config,
+        split_ratio=args.split_ratio,
+    )
+    top = results[: args.top]
+    return {
+        "symbol": args.symbol,
+        "interval": args.interval,
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "bars": len(frame),
+        "ranking_metric": "test.return_pct desc, then max_drawdown_pct/trade_count/win_rate",
+        "stable_profit_candidate": _is_stable_candidate(top[0]) if top else False,
+        "top": [result.to_summary() for result in top],
+    }
+
+
+def _grid_from_args(args: argparse.Namespace) -> dict[str, list[Any]]:
+    if args.grid_json:
+        path = Path(args.grid_json)
+        grid = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(grid, dict) or not grid:
+            raise ValueError("grid JSON must contain a non-empty object")
+        return grid
+    return DEFAULT_PARAM_GRID
+
+
+def _is_stable_candidate(result: Any) -> bool:
+    return (
+        result.train.return_pct > 0
+        and result.test.return_pct > 0
+        and result.test.trade_count >= 3
+        and result.test.max_drawdown_pct > -15
+    )
+
+
+def _parse_datetime(value: str) -> datetime:
+    parsed = pd.Timestamp(value)
+    if parsed.tzinfo is None:
+        parsed = parsed.tz_localize("UTC")
+    return parsed.to_pydatetime().astimezone(UTC)
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="lana-research", description="Optimize Lana strategy")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    optimize = subparsers.add_parser(
+        "optimize",
+        help="fetch Binance futures data and optimize params",
+    )
+    optimize.add_argument("--symbol", default="BTC/USDT:USDT")
+    optimize.add_argument("--interval", default="15m")
+    optimize.add_argument("--days", type=int, default=30)
+    optimize.add_argument("--start", default=None)
+    optimize.add_argument("--end", default=None)
+    optimize.add_argument("--split-ratio", type=float, default=0.7)
+    optimize.add_argument("--initial-equity", type=float, default=10_000)
+    optimize.add_argument("--max-loss-usdt", type=float, default=200)
+    optimize.add_argument("--stop-loss-pct", type=float, default=0.03)
+    optimize.add_argument("--max-notional-usdt", type=float, default=5_000)
+    optimize.add_argument("--fee-rate", type=float, default=0.0004)
+    optimize.add_argument("--slippage-pct", type=float, default=0.0005)
+    optimize.add_argument("--volatility-window", type=int, default=16)
+    optimize.add_argument("--volume-window", type=int, default=16)
+    optimize.add_argument("--min-volatility-pct", type=float, default=0.2)
+    optimize.add_argument("--min-volume-ratio", type=float, default=1.0)
+    optimize.add_argument("--min-bars", type=int, default=200)
+    optimize.add_argument("--grid-json", default=None)
+    optimize.add_argument("--top", type=int, default=10)
+    optimize.add_argument("--output", default=None)
+    return parser
+
+
+def _print_error(message: str) -> None:
+    print(f"error: {message}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

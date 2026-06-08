@@ -1,0 +1,341 @@
+"""Backtesting and parameter search for Lana-style futures signals."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, replace
+from itertools import product
+from typing import Any
+
+import pandas as pd
+
+from quantitative_trading.lana.models import RiskConfig
+
+
+@dataclass(frozen=True)
+class StrategyParams:
+    """Signal parameters optimized around return first."""
+
+    momentum_window: int = 16
+    volatility_window: int = 16
+    volume_window: int = 16
+    oi_window: int = 16
+    min_price_change_pct: float = 1.5
+    max_price_change_pct: float = 12.0
+    min_volatility_pct: float = 0.8
+    min_oi_change_pct: float = 3.0
+    min_volume_ratio: float = 1.2
+    max_hold_bars: int = 32
+    take_profit_pct: float | None = None
+
+
+@dataclass(frozen=True)
+class BacktestConfig:
+    """Backtest execution assumptions."""
+
+    initial_equity: float = 10_000.0
+    fee_rate: float = 0.0004
+    slippage_pct: float = 0.0005
+    max_trades: int | None = None
+
+
+@dataclass(frozen=True)
+class Trade:
+    symbol: str
+    entry_time: pd.Timestamp
+    exit_time: pd.Timestamp
+    entry_price: float
+    exit_price: float
+    quantity: float
+    pnl_usdt: float
+    return_pct: float
+    exit_reason: str
+    bars_held: int
+
+    def to_dict(self) -> dict[str, Any]:
+        payload = asdict(self)
+        payload["entry_time"] = self.entry_time.isoformat()
+        payload["exit_time"] = self.exit_time.isoformat()
+        return payload
+
+
+@dataclass(frozen=True)
+class BacktestResult:
+    symbol: str
+    params: StrategyParams
+    start: pd.Timestamp
+    end: pd.Timestamp
+    initial_equity: float
+    final_equity: float
+    return_pct: float
+    max_drawdown_pct: float
+    trade_count: int
+    win_rate: float
+    profit_factor: float
+    trades: list[Trade]
+
+    def to_summary(self) -> dict[str, Any]:
+        return {
+            "symbol": self.symbol,
+            "start": self.start.isoformat(),
+            "end": self.end.isoformat(),
+            "return_pct": round(self.return_pct, 4),
+            "max_drawdown_pct": round(self.max_drawdown_pct, 4),
+            "trade_count": self.trade_count,
+            "win_rate": round(self.win_rate, 4),
+            "profit_factor": round(self.profit_factor, 4),
+            "final_equity": round(self.final_equity, 4),
+            "params": asdict(self.params),
+        }
+
+
+@dataclass(frozen=True)
+class OptimizationResult:
+    params: StrategyParams
+    train: BacktestResult
+    test: BacktestResult
+
+    def to_summary(self) -> dict[str, Any]:
+        return {
+            "params": asdict(self.params),
+            "train": self.train.to_summary(),
+            "test": self.test.to_summary(),
+        }
+
+
+def run_backtest(
+    frame: pd.DataFrame,
+    *,
+    params: StrategyParams,
+    risk: RiskConfig,
+    config: BacktestConfig,
+) -> BacktestResult:
+    """Run a single-symbol long-only backtest.
+
+    Signals are calculated on closed bars and executed on the next bar's open to
+    avoid lookahead bias.
+    """
+
+    data = _prepare_frame(frame)
+    signals = _build_entry_signals(data, params)
+    equity = config.initial_equity
+    equity_curve = [equity]
+    trades: list[Trade] = []
+    index = data.index
+    symbol = str(data["symbol"].iloc[0])
+    i = 0
+
+    while i < len(data) - 1:
+        if config.max_trades is not None and len(trades) >= config.max_trades:
+            break
+        if not bool(signals.iloc[i]):
+            i += 1
+            continue
+
+        entry_index = i + 1
+        entry_time = index[entry_index]
+        entry_price = float(data["open"].iloc[entry_index]) * (1 + config.slippage_pct)
+        quantity = _position_quantity(entry_price, risk)
+        stop_price = entry_price * (1 - risk.stop_loss_pct)
+        take_profit_pct = params.take_profit_pct or risk.take_profit_pct
+        take_profit_price = entry_price * (1 + take_profit_pct)
+        exit_index, exit_price, exit_reason = _find_exit(
+            data,
+            entry_index=entry_index,
+            stop_price=stop_price,
+            take_profit_price=take_profit_price,
+            max_hold_bars=params.max_hold_bars,
+            slippage_pct=config.slippage_pct,
+        )
+
+        gross_pnl = (exit_price - entry_price) * quantity
+        fees = (entry_price + exit_price) * quantity * config.fee_rate
+        pnl = gross_pnl - fees
+        equity += pnl
+        trade = Trade(
+            symbol=symbol,
+            entry_time=entry_time,
+            exit_time=index[exit_index],
+            entry_price=entry_price,
+            exit_price=exit_price,
+            quantity=quantity,
+            pnl_usdt=pnl,
+            return_pct=pnl / config.initial_equity * 100,
+            exit_reason=exit_reason,
+            bars_held=exit_index - entry_index,
+        )
+        trades.append(trade)
+        equity_curve.append(equity)
+        i = max(exit_index + 1, entry_index + 1)
+
+    return _build_result(
+        symbol=symbol,
+        params=params,
+        start=index[0],
+        end=index[-1],
+        initial_equity=config.initial_equity,
+        final_equity=equity,
+        equity_curve=equity_curve,
+        trades=trades,
+    )
+
+
+def optimize_strategy(
+    frame: pd.DataFrame,
+    *,
+    base_params: StrategyParams,
+    param_grid: dict[str, list[Any]],
+    risk: RiskConfig,
+    config: BacktestConfig,
+    split_ratio: float = 0.7,
+) -> list[OptimizationResult]:
+    """Grid-search params and rank primarily by test return."""
+
+    if not 0 < split_ratio < 1:
+        raise ValueError("split_ratio must be between 0 and 1")
+    if not param_grid:
+        raise ValueError("param_grid must not be empty")
+
+    prepared = _prepare_frame(frame)
+    split_at = max(2, min(len(prepared) - 2, int(len(prepared) * split_ratio)))
+    train_frame = prepared.iloc[:split_at]
+    test_frame = prepared.iloc[split_at:]
+    results = []
+    for overrides in _grid_overrides(param_grid):
+        params = replace(base_params, **overrides)
+        train = run_backtest(train_frame, params=params, risk=risk, config=config)
+        test = run_backtest(test_frame, params=params, risk=risk, config=config)
+        results.append(OptimizationResult(params=params, train=train, test=test))
+
+    return sorted(
+        results,
+        key=lambda item: (
+            item.test.return_pct,
+            item.test.max_drawdown_pct,
+            item.test.trade_count,
+            item.test.win_rate,
+        ),
+        reverse=True,
+    )
+
+
+def _prepare_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    required = {
+        "symbol",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "quote_volume",
+        "open_interest_value",
+    }
+    missing = required.difference(frame.columns)
+    if missing:
+        raise ValueError(f"market frame missing required columns: {', '.join(sorted(missing))}")
+    if len(frame) < 3:
+        raise ValueError("market frame must contain at least three bars")
+    data = frame.copy()
+    data = data.sort_index()
+    for column in required.difference({"symbol"}):
+        data[column] = pd.to_numeric(data[column], errors="raise")
+    return data
+
+
+def _build_entry_signals(data: pd.DataFrame, params: StrategyParams) -> pd.Series:
+    price_change = data["close"].pct_change(params.momentum_window) * 100
+    high_low_range = (data["high"] - data["low"]) / data["close"] * 100
+    volatility = high_low_range.rolling(params.volatility_window).mean()
+    volume_ratio = data["quote_volume"] / data["quote_volume"].rolling(params.volume_window).mean()
+    oi_change = data["open_interest_value"].pct_change(params.oi_window) * 100
+
+    return (
+        (price_change >= params.min_price_change_pct)
+        & (price_change <= params.max_price_change_pct)
+        & (volatility >= params.min_volatility_pct)
+        & (volume_ratio >= params.min_volume_ratio)
+        & (oi_change >= params.min_oi_change_pct)
+    ).fillna(False)
+
+
+def _position_quantity(entry_price: float, risk: RiskConfig) -> float:
+    if entry_price <= 0:
+        raise ValueError("entry_price must be positive")
+    if not 0 < risk.stop_loss_pct < 1:
+        raise ValueError("stop_loss_pct must be between 0 and 1")
+    quantity = risk.max_loss_usdt / (entry_price * risk.stop_loss_pct)
+    if risk.max_notional_usdt is not None:
+        quantity = min(quantity, risk.max_notional_usdt / entry_price)
+    return quantity
+
+
+def _find_exit(
+    data: pd.DataFrame,
+    *,
+    entry_index: int,
+    stop_price: float,
+    take_profit_price: float,
+    max_hold_bars: int,
+    slippage_pct: float,
+) -> tuple[int, float, str]:
+    last_exit_index = min(len(data) - 1, entry_index + max_hold_bars)
+    for index in range(entry_index, last_exit_index + 1):
+        low = float(data["low"].iloc[index])
+        high = float(data["high"].iloc[index])
+        if low <= stop_price:
+            return index, stop_price * (1 - slippage_pct), "stop_loss"
+        if high >= take_profit_price:
+            return index, take_profit_price * (1 - slippage_pct), "take_profit"
+
+    close = float(data["close"].iloc[last_exit_index]) * (1 - slippage_pct)
+    return last_exit_index, close, "time_exit"
+
+
+def _build_result(
+    *,
+    symbol: str,
+    params: StrategyParams,
+    start: pd.Timestamp,
+    end: pd.Timestamp,
+    initial_equity: float,
+    final_equity: float,
+    equity_curve: list[float],
+    trades: list[Trade],
+) -> BacktestResult:
+    return_pct = (final_equity - initial_equity) / initial_equity * 100
+    max_drawdown_pct = _max_drawdown_pct(equity_curve)
+    wins = [trade for trade in trades if trade.pnl_usdt > 0]
+    losses = [trade for trade in trades if trade.pnl_usdt < 0]
+    gross_profit = sum(trade.pnl_usdt for trade in wins)
+    gross_loss = abs(sum(trade.pnl_usdt for trade in losses))
+    profit_factor = gross_profit / gross_loss if gross_loss > 0 else float("inf")
+    win_rate = len(wins) / len(trades) * 100 if trades else 0.0
+    return BacktestResult(
+        symbol=symbol,
+        params=params,
+        start=start,
+        end=end,
+        initial_equity=initial_equity,
+        final_equity=final_equity,
+        return_pct=return_pct,
+        max_drawdown_pct=max_drawdown_pct,
+        trade_count=len(trades),
+        win_rate=win_rate,
+        profit_factor=profit_factor,
+        trades=trades,
+    )
+
+
+def _max_drawdown_pct(equity_curve: list[float]) -> float:
+    peak = equity_curve[0]
+    max_drawdown = 0.0
+    for value in equity_curve:
+        peak = max(peak, value)
+        drawdown = (value - peak) / peak * 100
+        max_drawdown = min(max_drawdown, drawdown)
+    return max_drawdown
+
+
+def _grid_overrides(param_grid: dict[str, list[Any]]) -> list[dict[str, Any]]:
+    keys = list(param_grid)
+    values = [param_grid[key] for key in keys]
+    return [dict(zip(keys, combo, strict=True)) for combo in product(*values)]

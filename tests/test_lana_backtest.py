@@ -1,0 +1,114 @@
+import pandas as pd
+
+from quantitative_trading.lana.backtest import (
+    BacktestConfig,
+    StrategyParams,
+    optimize_strategy,
+    run_backtest,
+)
+from quantitative_trading.lana.models import RiskConfig
+
+
+def test_run_backtest_enters_next_bar_and_reports_return() -> None:
+    frame = _make_trending_frame()
+    params = StrategyParams(
+        momentum_window=2,
+        volatility_window=2,
+        volume_window=2,
+        oi_window=2,
+        min_price_change_pct=1.0,
+        max_price_change_pct=15.0,
+        min_volatility_pct=0.1,
+        min_oi_change_pct=1.0,
+        min_volume_ratio=1.0,
+        max_hold_bars=5,
+    )
+
+    result = run_backtest(
+        frame,
+        params=params,
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03, take_profit_pct=0.06),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+    )
+
+    assert result.symbol == "SYNTH/USDT"
+    assert result.trade_count >= 1
+    assert result.return_pct > 0
+    assert result.trades[0].entry_time == frame.index[3]
+
+
+def test_run_backtest_limits_loss_when_stop_is_hit() -> None:
+    frame = _make_trending_frame()
+    frame.loc[frame.index[3], "open"] = 105
+    frame.loc[frame.index[3], "high"] = 106
+    frame.loc[frame.index[3], "low"] = 100
+    frame.loc[frame.index[3], "close"] = 101
+    params = StrategyParams(
+        momentum_window=2,
+        volatility_window=2,
+        volume_window=2,
+        oi_window=2,
+        min_price_change_pct=1.0,
+        max_price_change_pct=15.0,
+        min_volatility_pct=0.1,
+        min_oi_change_pct=1.0,
+        min_volume_ratio=1.0,
+        max_hold_bars=5,
+    )
+
+    result = run_backtest(
+        frame,
+        params=params,
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03, take_profit_pct=0.06),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+    )
+
+    assert result.trades[0].exit_reason == "stop_loss"
+    assert result.trades[0].pnl_usdt >= -100.01
+
+
+def test_optimize_strategy_sorts_by_test_return_before_win_rate() -> None:
+    frame = _make_trending_frame(length=80)
+    base = StrategyParams(
+        momentum_window=2,
+        volatility_window=2,
+        volume_window=2,
+        oi_window=2,
+        min_price_change_pct=1.0,
+        max_price_change_pct=20.0,
+        min_volatility_pct=0.1,
+        min_oi_change_pct=1.0,
+        min_volume_ratio=1.0,
+        take_profit_pct=0.05,
+    )
+
+    results = optimize_strategy(
+        frame,
+        base_params=base,
+        param_grid={"take_profit_pct": [0.02, 0.08]},
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+        split_ratio=0.6,
+    )
+
+    assert len(results) == 2
+    assert results[0].test.return_pct >= results[1].test.return_pct
+
+
+def _make_trending_frame(length: int = 18) -> pd.DataFrame:
+    index = pd.date_range("2026-01-01", periods=length, freq="15min", tz="UTC")
+    close = [100 + i * 1.5 for i in range(length)]
+    frame = pd.DataFrame(
+        {
+            "symbol": "SYNTH/USDT",
+            "open": close,
+            "high": [price * 1.03 for price in close],
+            "low": [price * 0.99 for price in close],
+            "close": close,
+            "volume": [1000 + i * 25 for i in range(length)],
+            "quote_volume": [100_000 + i * 5_000 for i in range(length)],
+            "open_interest_value": [1_000_000 + i * 20_000 for i in range(length)],
+        },
+        index=index,
+    )
+    return frame

@@ -1,0 +1,109 @@
+# Quantitative Trading
+
+A Python workspace for quantitative trading research, strategy development, and verification.
+
+The first implemented module is a Lana-style crypto screening system inspired by the screenshot:
+
+- Social layer: use external hotness data, such as mentions and ranks from your own source.
+- Price layer: require visible price movement and volatility without chasing overextended moves.
+- Capital layer: require open interest growth while price has not fully reflected the move.
+- Risk layer: produce a non-executing plan with per-trade max loss, stop, take profit, and trailing exit.
+
+Execution and backtesting are intentionally delegated to public frameworks instead of being rebuilt here:
+
+- Freqtrade for strategy execution, backtesting, dry-run, stoploss, trailing exits, and protections.
+- CCXT as an optional exchange abstraction layer.
+- Binance USD-M Futures public open-interest APIs for OI history.
+
+## Getting Started
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev]"
+python -m pytest
+```
+
+To install optional market/execution integrations:
+
+```powershell
+python -m pip install -e ".[market]"
+python -m pip install -e ".[freqtrade]"
+```
+
+## Lana Screener
+
+Run the sample screener:
+
+```powershell
+lana screen examples\lana_market_snapshot.csv --max-loss-usdt 200
+```
+
+If the console script is not refreshed yet, use:
+
+```powershell
+python -m quantitative_trading.lana.cli screen examples\lana_market_snapshot.csv --max-loss-usdt 200
+```
+
+The command outputs:
+
+- ranked signals with explainable layer checks;
+- a risk plan capped by the configured max loss;
+- a conservative Freqtrade pairlist-only config patch with `dry_run: true`.
+
+The generated Freqtrade patch does not execute the `RiskPlan` automatically. It marks
+`risk_plan_execution: manual_review_required` because Freqtrade needs a tested strategy callback
+or stake-sizing implementation before the 200 USDT risk plan can be enforced downstream.
+
+Input CSV columns:
+
+```text
+symbol,social_mentions,social_rank,price_change_pct,volatility_pct,
+open_interest_change_pct,open_interest_usdt,volume_usdt,last_price
+```
+
+Use [examples/freqtrade/LanaSignalStrategy.py](examples/freqtrade/LanaSignalStrategy.py) as a Freqtrade strategy shell. It keeps entries disabled by default; add tested indicator rules before dry-run or live use.
+
+## Backtest And Optimize
+
+Run a real Binance USD-M Futures optimization:
+
+```powershell
+lana-research optimize `
+  --symbol BTC/USDT:USDT `
+  --interval 15m `
+  --days 30 `
+  --grid-json examples\lana_param_grid_small.json `
+  --output reports\btc_15m_lana_optimization.json
+```
+
+The optimizer ranks by sample-out return first. Win rate is reported as a secondary diagnostic.
+
+## Framework Boundaries
+
+```text
+Your data sources
+  -> CSV / provider adapters
+  -> Lana three-layer screener
+  -> risk plan + AI review prompt
+  -> Freqtrade pair whitelist / strategy shell
+  -> Freqtrade backtest and dry-run
+```
+
+Binance Square is not used as a signal source in this MVP. Public Square tooling is treated as an output/posting surface, not a reliable read API for heat, comments, or likes.
+
+## Project Layout
+
+```text
+src/quantitative_trading/  # Application and research code
+tests/                     # Automated tests
+examples/                  # Sample input data and Freqtrade shell
+data/                      # Local market data, ignored by Git
+```
+
+## Notes
+
+- Keep API keys and account credentials in environment variables or a local `.env` file.
+- Keep raw data and generated reports out of Git unless there is a deliberate reason to version them.
+ - Add strategies with tests that cover signal generation, risk controls, and edge cases before using real capital.
+- Start with backtesting and Freqtrade dry-run. This repository does not place orders by itself.
