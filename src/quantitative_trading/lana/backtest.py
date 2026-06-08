@@ -30,6 +30,8 @@ class StrategyParams:
     trend_window: int | None = None
     require_trend_up: bool = False
     require_trend_down: bool = False
+    breakout_window: int | None = None
+    min_breakout_pct: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -390,6 +392,7 @@ def _build_entry_signals(data: pd.DataFrame, params: StrategyParams) -> pd.Serie
         & (volume_ratio >= params.min_volume_ratio)
         & (oi_change >= params.min_oi_change_pct)
         & _trend_filter(data, params)
+        & _breakout_filter(data, params)
     ).fillna(False)
 
 
@@ -406,6 +409,24 @@ def _trend_filter(data: pd.DataFrame, params: StrategyParams) -> pd.Series:
     if params.require_trend_up:
         return trend_up
     return trend_down
+
+
+def _breakout_filter(data: pd.DataFrame, params: StrategyParams) -> pd.Series:
+    if params.breakout_window is None:
+        return pd.Series(True, index=data.index)
+    if params.breakout_window <= 1:
+        raise ValueError("breakout_window must be greater than 1 when breakout filter is enabled")
+    if params.min_breakout_pct < 0:
+        raise ValueError("min_breakout_pct must be non-negative")
+
+    close = data["close"]
+    if params.side == "long":
+        prior_high = close.shift(1).rolling(params.breakout_window).max()
+        threshold = prior_high * (1 + params.min_breakout_pct / 100)
+        return close > threshold
+    prior_low = close.shift(1).rolling(params.breakout_window).min()
+    threshold = prior_low * (1 - params.min_breakout_pct / 100)
+    return close < threshold
 
 
 def _position_quantity(entry_price: float, risk: RiskConfig) -> float:
