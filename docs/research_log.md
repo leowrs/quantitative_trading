@@ -199,3 +199,19 @@ trade distribution, and positive-fold count, while preserving return as the prim
 yet enough to mark the strategy as stable because only 54.5% of folds are positive and one fold loses
 more than 1%. Next step: add portfolio-level symbol/risk filters to reduce weak-symbol contributions
 such as early SOL losses while keeping the profitable XRP/ETH windows.
+
+### Symbol Subset Check
+
+Same long/short parameter files, 30d walk-forward.
+
+| Symbols | Total Return | Positive Folds | Median Fold | Worst Fold | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| XRP | 5.6776% | 5 / 11 | 0.0000% | -0.3769% | 9 |
+| XRP + ETH | 8.1494% | 6 / 11 | 0.1868% | -0.9245% | 16 |
+| XRP + SOL | 9.6737% | 6 / 11 | 0.3696% | -0.8121% | 20 |
+| ETH + SOL | 6.4678% | 3 / 11 | 0.0000% | -1.2731% | 18 |
+| XRP + SOL + ETH | 12.1454% | 6 / 11 | 0.0484% | -1.3597% | 27 |
+
+Interpretation: XRP + SOL is currently the better stability baseline, while XRP + SOL + ETH has the
+highest return. Because the objective prioritizes return, the three-symbol portfolio remains the
+leader, but XRP + SOL is the cleaner candidate for the next risk-filter iteration.
