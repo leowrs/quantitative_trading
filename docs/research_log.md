@@ -279,3 +279,69 @@ versus the shared-parameter three-symbol baseline. ETH-specific parameters raise
 separate experiment but worsened positive-fold ratio, median fold return, and worst fold, so ETH
 remains on the shared parameters for the current candidate. This is still only a 30-day, 11-fold
 walk-forward result and is not enough to claim stable profitability.
+
+### Multi-Period Validation
+
+Fixed validation periods:
+
+```text
+period_1=2026-05-09T19:30:00Z..2026-05-19T19:30:00Z
+period_2=2026-05-19T19:30:00Z..2026-05-29T19:30:00Z
+period_3=2026-05-29T19:30:00Z..2026-06-08T19:30:00Z
+interval=15m
+window_bars=480
+step_bars=240
+```
+
+Command:
+
+```powershell
+lana-research validate-multi-period `
+  --symbols XRP/USDT:USDT SOL/USDT:USDT ETH/USDT:USDT `
+  --interval 15m `
+  --period "2026-05-09T19:30:00Z:2026-05-19T19:30:00Z" `
+  --period "2026-05-19T19:30:00Z:2026-05-29T19:30:00Z" `
+  --period "2026-05-29T19:30:00Z:2026-06-08T19:30:00Z" `
+  --params-json examples\xrp_candidate_trend_filtered.json examples\xrp_candidate_short_trend.json `
+  --symbol-params-json SOL/USDT:USDT=examples\sol_candidate_long_trend.json,examples\sol_candidate_short_trend.json `
+  --window-bars 480 --step-bars 240 `
+  --max-subset-size 3
+```
+
+Overall result:
+
+| Metric | Value |
+| --- | ---: |
+| Total Return | 28.8551% |
+| Positive Periods | 2 / 3 |
+| Positive Folds | 5 / 9 |
+| Median Period Return | 3.0437% |
+| Worst Period Return | -2.4921% |
+| Trades | 39 |
+
+Period breakdown:
+
+| Period | Total Return | Positive Folds | Median Fold | Worst Fold | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2026-05-09..2026-05-19 | 3.0437% | 2 / 3 | 0.3554% | 0.0000% | 7 |
+| 2026-05-19..2026-05-29 | -2.4921% | 0 / 3 | -0.9638% | -1.0382% | 11 |
+| 2026-05-29..2026-06-08 | 28.3035% | 3 / 3 | 9.7701% | 5.1137% | 21 |
+
+Cross-period subset ranking:
+
+| Symbols | Total Return | Positive Periods | Positive Folds | Median Period | Worst Fold | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| XRP + SOL + ETH | 28.8551% | 2 / 3 | 5 / 9 | 3.0437% | -1.0382% | 39 |
+| XRP + SOL | 25.9669% | 2 / 3 | 5 / 9 | 3.0437% | -0.7357% | 33 |
+| SOL + ETH | 24.4126% | 2 / 3 | 4 / 9 | 1.0822% | -1.0382% | 31 |
+| SOL | 21.5243% | 2 / 3 | 5 / 9 | 1.0822% | -0.7357% | 25 |
+| XRP + ETH | 7.3309% | 2 / 3 | 5 / 9 | 1.9615% | -1.0014% | 14 |
+| XRP | 4.4426% | 2 / 3 | 4 / 9 | 1.9615% | -0.4071% | 8 |
+| ETH | 2.8883% | 1 / 3 | 2 / 9 | 0.0000% | -0.5943% | 6 |
+
+Interpretation: the three-symbol portfolio remains the return leader across fixed periods, but the
+result is not stable enough to treat as a production strategy. One 10-day period is negative and none
+of its three folds are positive. `XRP + SOL` sacrifices 2.8883 percentage points of return while
+improving the worst fold, so it remains the cleaner robustness candidate. Next step: search for
+period-robust SOL/XRP risk filters or regime gates that reduce the 2026-05-19..2026-05-29 loss
+without merely overfitting the final high-return period.
