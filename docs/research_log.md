@@ -893,3 +893,27 @@ Decision: keep `min_trend_distance_pct` as a research/grid parameter, but do not
 promoted 7-symbol strategy. It reduces the strict 3-day worst loss and negative-period count, but it
 violates the primary objective on wider 5-day and 10-day windows by giving up too much return and
 introducing a 5-day negative period.
+
+### Long Early-Loss Exit
+
+Most adverse-window losses still came from trades that drifted into `time_exit` rather than hitting
+the hard stop. A reusable `early_exit_loss_pct` parameter was added to exit a position on close when
+unrealized loss reaches a smaller threshold than the hard stop. The hard stop and take-profit checks
+remain first.
+
+The useful scan result was long-only `early_exit_loss_pct=0.02`; applying the same rule to shorts or
+all strategies reduced return sharply.
+
+| Window Set | Variant | Total Return | Positive Periods | Negative Periods | Worst Period | Trades | Decision |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 3d | baseline | 28.2021% | 8 / 10 | 2 | -1.5549% | 42 | replaced |
+| 3d | long early loss 2.0% | 28.6936% | 8 / 10 | 2 | -1.5549% | 42 | promote |
+| 5d | baseline | 41.2222% | 6 / 6 | 0 | 1.0289% | 48 | baseline |
+| 5d | long early loss 2.0% | 41.2222% | 6 / 6 | 0 | 1.0289% | 48 | no regression |
+| 10d | baseline | 74.2088% | 3 / 3 | 0 | 2.2152% | 73 | replaced |
+| 10d | long early loss 2.0% | 74.7004% | 3 / 3 | 0 | 2.2152% | 73 | promote |
+
+Decision: promote `early_exit_loss_pct=0.02` for the long-side XRP, SOL, and ETH candidate files.
+This is a return-first improvement across the strict 3-day and wider 10-day checks, with no 5-day
+regression. It still does not solve the two negative 3-day periods, so the strategy is improved but
+not yet proven stable-profitable.

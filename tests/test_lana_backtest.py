@@ -70,6 +70,40 @@ def test_run_backtest_limits_loss_when_stop_is_hit() -> None:
     assert result.trades[0].pnl_usdt >= -100.01
 
 
+def test_run_backtest_can_exit_losing_trade_before_time_exit() -> None:
+    frame = _make_slow_fade_after_entry_frame()
+    common = {
+        "momentum_window": 2,
+        "volatility_window": 2,
+        "volume_window": 2,
+        "oi_window": 2,
+        "min_price_change_pct": 1.0,
+        "max_price_change_pct": 15.0,
+        "min_volatility_pct": 0.1,
+        "min_oi_change_pct": 1.0,
+        "min_volume_ratio": 1.0,
+        "max_hold_bars": 8,
+    }
+
+    baseline = run_backtest(
+        frame,
+        params=StrategyParams(**common),
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.05, take_profit_pct=0.08),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+    )
+    early = run_backtest(
+        frame,
+        params=StrategyParams(**common, early_exit_loss_pct=0.01),
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.05, take_profit_pct=0.08),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+    )
+
+    assert baseline.trades[0].exit_reason == "time_exit"
+    assert early.trades[0].exit_reason == "early_loss_exit"
+    assert early.trades[0].bars_held < baseline.trades[0].bars_held
+    assert early.trades[0].pnl_usdt > baseline.trades[0].pnl_usdt
+
+
 def test_optimize_strategy_sorts_by_test_return_before_win_rate() -> None:
     frame = _make_trending_frame(length=80)
     base = StrategyParams(
@@ -466,6 +500,18 @@ def test_run_backtest_rejects_negative_min_trend_distance_pct() -> None:
         )
 
 
+def test_run_backtest_rejects_negative_early_exit_loss_pct() -> None:
+    frame = _make_trending_frame(length=30)
+
+    with pytest.raises(ValueError, match="early_exit_loss_pct must be non-negative"):
+        run_backtest(
+            frame,
+            params=StrategyParams(early_exit_loss_pct=-0.1),
+            risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+            config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+        )
+
+
 def test_run_backtest_rejects_negative_max_recent_volatility_pct() -> None:
     frame = _make_trending_frame(length=30)
 
@@ -524,6 +570,28 @@ def _make_trending_frame(length: int = 18) -> pd.DataFrame:
         index=index,
     )
     return frame
+
+
+def _make_slow_fade_after_entry_frame(length: int = 20) -> pd.DataFrame:
+    index = pd.date_range("2026-01-01", periods=length, freq="15min", tz="UTC")
+    close = [100.0 for _ in range(length)]
+    close[1] = 101.0
+    close[2] = 103.0
+    for i in range(3, length):
+        close[i] = 103.0 - (i - 2) * 0.35
+    return pd.DataFrame(
+        {
+            "symbol": "SYNTH/USDT",
+            "open": close,
+            "high": [price * 1.005 for price in close],
+            "low": [price * 0.995 for price in close],
+            "close": close,
+            "volume": [1000 + i * 25 for i in range(length)],
+            "quote_volume": [100_000 + i * 5_000 for i in range(length)],
+            "open_interest_value": [1_000_000 + i * 20_000 for i in range(length)],
+        },
+        index=index,
+    )
 
 
 def _make_downtrend_with_bounce_frame(length: int = 24) -> pd.DataFrame:

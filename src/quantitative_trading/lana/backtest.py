@@ -30,6 +30,7 @@ class StrategyParams:
     min_volume_ratio: float = 1.2
     max_hold_bars: int = 32
     take_profit_pct: float | None = None
+    early_exit_loss_pct: float | None = None
     side: str = "long"
     trend_window: int | None = None
     require_trend_up: bool = False
@@ -157,10 +158,12 @@ def run_backtest(
         exit_index, exit_price, exit_reason = _find_exit(
             data,
             entry_index=entry_index,
+            entry_price=entry_price,
             side=params.side,
             stop_price=stop_price,
             take_profit_price=take_profit_price,
             max_hold_bars=params.max_hold_bars,
+            early_exit_loss_pct=params.early_exit_loss_pct,
             slippage_pct=config.slippage_pct,
         )
 
@@ -382,6 +385,8 @@ def _prepare_frame(frame: pd.DataFrame) -> pd.DataFrame:
 def _build_entry_signals(data: pd.DataFrame, params: StrategyParams) -> pd.Series:
     if params.side not in {"long", "short"}:
         raise ValueError("side must be 'long' or 'short'")
+    if params.early_exit_loss_pct is not None and params.early_exit_loss_pct < 0:
+        raise ValueError("early_exit_loss_pct must be non-negative")
 
     price_change = data["close"].pct_change(params.momentum_window) * 100
     high_low_range = (data["high"] - data["low"]) / data["close"] * 100
@@ -469,26 +474,41 @@ def _find_exit(
     data: pd.DataFrame,
     *,
     entry_index: int,
+    entry_price: float,
     side: str,
     stop_price: float,
     take_profit_price: float,
     max_hold_bars: int,
+    early_exit_loss_pct: float | None,
     slippage_pct: float,
 ) -> tuple[int, float, str]:
+    if early_exit_loss_pct is not None and early_exit_loss_pct < 0:
+        raise ValueError("early_exit_loss_pct must be non-negative")
     last_exit_index = min(len(data) - 1, entry_index + max_hold_bars)
     for index in range(entry_index, last_exit_index + 1):
         low = float(data["low"].iloc[index])
         high = float(data["high"].iloc[index])
+        close = float(data["close"].iloc[index])
         if side == "long":
             if low <= stop_price:
                 return index, stop_price * (1 - slippage_pct), "stop_loss"
             if high >= take_profit_price:
                 return index, take_profit_price * (1 - slippage_pct), "take_profit"
+            if (
+                early_exit_loss_pct is not None
+                and close <= entry_price * (1 - early_exit_loss_pct)
+            ):
+                return index, close * (1 - slippage_pct), "early_loss_exit"
         else:
             if high >= stop_price:
                 return index, stop_price * (1 + slippage_pct), "stop_loss"
             if low <= take_profit_price:
                 return index, take_profit_price * (1 + slippage_pct), "take_profit"
+            if (
+                early_exit_loss_pct is not None
+                and close >= entry_price * (1 + early_exit_loss_pct)
+            ):
+                return index, close * (1 + slippage_pct), "early_loss_exit"
 
     if side == "long":
         close = float(data["close"].iloc[last_exit_index]) * (1 - slippage_pct)
