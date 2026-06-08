@@ -379,3 +379,66 @@ Interpretation: no simple hold/TP/OI/volume threshold variant tested so far prod
 in all three periods. The next implementable optimization should therefore be a more explicit regime
 or continuation-quality gate, then validated against the same fixed-period harness before promoting
 new params. Do not replace the current candidate with the quick variants yet.
+
+### ETH Breakout Continuation Candidate
+
+New candidate:
+
+- `examples/eth_candidate_long_breakout.json`
+- ETH short remains on `examples/xrp_candidate_short_trend.json`
+- XRP remains on the shared XRP long/short files
+- SOL remains on the SOL-specific long/short files
+
+The ETH long candidate adds:
+
+```json
+{
+  "breakout_window": 4,
+  "min_breakout_pct": 0.5
+}
+```
+
+Validation command:
+
+```powershell
+lana-research validate-multi-period `
+  --symbols XRP/USDT:USDT SOL/USDT:USDT ETH/USDT:USDT `
+  --interval 15m `
+  --period "2026-05-09T19:30:00Z:2026-05-19T19:30:00Z" `
+  --period "2026-05-19T19:30:00Z:2026-05-29T19:30:00Z" `
+  --period "2026-05-29T19:30:00Z:2026-06-08T19:30:00Z" `
+  --params-json examples\xrp_candidate_trend_filtered.json examples\xrp_candidate_short_trend.json `
+  --symbol-params-json SOL/USDT:USDT=examples\sol_candidate_long_trend.json,examples\sol_candidate_short_trend.json `
+  --symbol-params-json ETH/USDT:USDT=examples\eth_candidate_long_breakout.json,examples\xrp_candidate_short_trend.json `
+  --window-bars 480 --step-bars 240 `
+  --max-subset-size 3
+```
+
+Comparison:
+
+| Candidate | Total Return | Positive Periods | Positive Folds | Worst Period | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SOL-specific baseline | 28.8551% | 2 / 3 | 5 / 9 | -2.4921% | 39 |
+| ETH long breakout | 29.8404% | 2 / 3 | 5 / 9 | -1.2928% | 35 |
+
+Period breakdown for ETH long breakout:
+
+| Period | Total Return | Positive Folds | Median Fold | Worst Fold | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2026-05-09..2026-05-19 | 3.0437% | 2 / 3 | 0.3554% | 0.0000% | 7 |
+| 2026-05-19..2026-05-29 | -1.2928% | 0 / 3 | -0.3671% | -0.7357% | 8 |
+| 2026-05-29..2026-06-08 | 28.0895% | 3 / 3 | 9.7701% | 5.1137% | 20 |
+
+Subset ranking:
+
+| Symbols | Total Return | Positive Periods | Positive Folds | Median Period | Worst Fold | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| XRP + SOL + ETH | 29.8404% | 2 / 3 | 5 / 9 | 3.0437% | -0.7357% | 35 |
+| XRP + SOL | 25.9669% | 2 / 3 | 5 / 9 | 3.0437% | -0.7357% | 33 |
+| SOL + ETH | 25.3979% | 2 / 3 | 5 / 9 | 1.0822% | -0.7357% | 27 |
+| SOL | 21.5243% | 2 / 3 | 5 / 9 | 1.0822% | -0.7357% | 25 |
+
+Interpretation: ETH long breakout is the current return leader and also improves the worst period and
+trade count versus the SOL-specific baseline. It still does not satisfy the stability goal because
+the middle period remains negative with 0 / 3 positive folds. Keep it as the current best candidate,
+but continue iterating on regime or continuation filters before calling the strategy stable.
