@@ -636,6 +636,7 @@ def _summarize_period_subset_rankings(
                     "period_count": period_count,
                     "observed_period_count": 0,
                     "positive_period_count": 0,
+                    "zero_trade_period_count": 0,
                     "fold_count": total_fold_count,
                     "observed_fold_count": 0,
                     "total_return_pct": 0.0,
@@ -649,6 +650,7 @@ def _summarize_period_subset_rankings(
             worst_return_pct = float(ranking["worst_return_pct"])
             summary["observed_period_count"] += 1
             summary["positive_period_count"] += 1 if total_return_pct > 0 else 0
+            summary["zero_trade_period_count"] += 1 if int(ranking["trade_count"]) == 0 else 0
             summary["total_return_pct"] += total_return_pct
             summary["period_returns"].append(total_return_pct)
             summary["positive_fold_count"] += int(ranking["positive_fold_count"])
@@ -668,6 +670,8 @@ def _summarize_period_subset_rankings(
         ]
         observed_fold_count = int(summary["observed_fold_count"])
         missing_fold_count = total_fold_count - observed_fold_count
+        zero_trade_period_count = int(summary["zero_trade_period_count"])
+        nonzero_period_count = int(summary["observed_period_count"]) - zero_trade_period_count
         worst_return_pct = summary["worst_return_pct"]
         if missing_period_count:
             worst_return_pct = min(worst_return_pct or 0.0, 0.0)
@@ -680,6 +684,12 @@ def _summarize_period_subset_rankings(
                 "positive_period_count": summary["positive_period_count"],
                 "positive_period_ratio": summary["positive_period_count"] / period_count
                 if period_count
+                else 0.0,
+                "zero_trade_period_count": zero_trade_period_count,
+                "nonzero_period_count": nonzero_period_count,
+                "positive_nonzero_period_ratio": summary["positive_period_count"]
+                / nonzero_period_count
+                if nonzero_period_count
                 else 0.0,
                 "total_return_pct": summary["total_return_pct"],
                 "median_return_pct": _median(period_returns),
@@ -698,10 +708,12 @@ def _summarize_period_subset_rankings(
         rankings,
         key=lambda item: (
             item["total_return_pct"],
+            item["positive_nonzero_period_ratio"],
             item["positive_period_ratio"],
             item["positive_fold_ratio"],
             item["median_return_pct"],
             item["worst_return_pct"],
+            -item["zero_trade_period_count"],
         ),
         reverse=True,
     )

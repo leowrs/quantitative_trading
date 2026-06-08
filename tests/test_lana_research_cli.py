@@ -472,6 +472,10 @@ def test_research_cli_reports_zero_trade_multi_periods(
     assert report["summary"]["zero_trade_period_count"] == 1
     assert report["summary"]["nonzero_period_count"] == 1
     assert report["summary"]["positive_nonzero_period_ratio"] == 1.0
+    top_subset = report["subset_rankings"][0]
+    assert top_subset["zero_trade_period_count"] == 1
+    assert top_subset["nonzero_period_count"] == 1
+    assert top_subset["positive_nonzero_period_ratio"] == 1.0
 
 
 def test_research_cli_rejects_invalid_multi_period_window(tmp_path: Path, capsys) -> None:
