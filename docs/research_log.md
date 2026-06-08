@@ -798,3 +798,22 @@ Loss-window diagnostics:
 Interpretation: the 7-symbol candidate remains the strongest 5-day/10-day portfolio, but the stricter
 3-day stress check shows it is not yet a fully stable-profit strategy. The next optimization should
 target the `2026-05-24..2026-05-30` risk pocket without deleting the later high-return contribution.
+
+### DOT/BCH Three-Day Variant Check
+
+Single-parameter DOT and BCH variants were tested against the same 3-day stress harness to see
+whether the `2026-05-24..2026-05-30` loss pocket could be reduced without broad portfolio removal.
+
+| Variant | 3d Return | Positive Periods | Negative Periods | Worst Period | Trades | Decision |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| baseline | 28.2021% | 8 / 10 | 2 | -1.5549% | 42 | keep |
+| DOT breakout >= 0.5% | 28.2021% | 8 / 10 | 2 | -1.5549% | 42 | no change |
+| DOT price change >= 1.0 | 26.3118% | 8 / 10 | 2 | -1.5549% | 42 | lower return |
+| DOT OI >= 1.2 | 24.3750% | 8 / 10 | 2 | -1.5549% | 41 | lower return |
+| BCH price change >= 1.0 | 28.2021% | 8 / 10 | 2 | -1.5549% | 42 | no change |
+| BCH OI >= 1.2 | 25.2644% | 7 / 10 | 3 | -2.0714% | 41 | worse |
+| BCH max hold 32 | 29.3939% | 8 / 10 | 2 | -1.8270% | 42 | more return, worse loss |
+
+Decision: do not promote any DOT/BCH single-parameter variant. The 3-day loss pocket appears to be a
+broader adverse-regime issue rather than a simple threshold miss. Future work should test explicit
+portfolio/regime gates instead of tightening individual symbol thresholds in isolation.
