@@ -285,6 +285,156 @@ def test_research_cli_supports_symbol_specific_params(
     assert report["symbol_params"]["BBB/USDT:USDT"][0]["min_price_change_pct"] == 5.0
 
 
+def test_research_cli_returns_multi_period_validation(
+    monkeypatch,
+    tmp_path: Path,
+    capsys,
+) -> None:
+    params_path = _write_params(tmp_path)
+
+    def fake_fetch_market_frame(symbol: str, *, interval: str, start_ms: int, end_ms: int):
+        next_frame = _market_frame_for_cli()
+        next_frame["symbol"] = symbol
+        return next_frame
+
+    def fake_walk_forward_validate_portfolio(frame, **kwargs):
+        symbol = str(frame["symbol"].iloc[0])
+        if symbol == "AAA/USDT:USDT":
+            return _portfolio_validation_summary([2.0, 1.0], [1, 1])
+        return _portfolio_validation_summary([-1.0, 0.5], [1, 1])
+
+    monkeypatch.setattr(research_cli, "fetch_market_frame", fake_fetch_market_frame)
+    monkeypatch.setattr(
+        research_cli,
+        "walk_forward_validate_portfolio",
+        fake_walk_forward_validate_portfolio,
+    )
+
+    exit_code = research_cli.main(
+        [
+            "validate-multi-period",
+            "--symbols",
+            "AAA/USDT:USDT",
+            "BBB/USDT:USDT",
+            "--interval",
+            "15m",
+            "--params-json",
+            str(params_path),
+            "--period",
+            "2026-01-01T00:00:00Z:2026-01-02T00:00:00Z",
+            "--period",
+            "2026-01-02T00:00:00Z:2026-01-03T00:00:00Z",
+            "--window-bars",
+            "30",
+            "--step-bars",
+            "15",
+        ]
+    )
+
+    assert exit_code == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["period_count"] == 2
+    assert report["summary"]["period_count"] == 2
+    assert report["summary"]["positive_period_count"] == 2
+    assert report["summary"]["fold_count"] == 4
+    assert report["summary"]["total_return_pct"] == 5.0
+    assert report["periods"][0]["walk_forward"]["total_return_pct"] == 2.5
+
+
+def test_research_cli_rejects_invalid_multi_period_window(tmp_path: Path, capsys) -> None:
+    params_path = _write_params(tmp_path)
+
+    exit_code = research_cli.main(
+        [
+            "validate-multi-period",
+            "--symbols",
+            "AAA/USDT:USDT",
+            "--params-json",
+            str(params_path),
+            "--period",
+            "2026-01-02T00:00:00Z:2026-01-01T00:00:00Z",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "period start must be before period end" in captured.err
+
+
+def test_research_cli_accepts_date_only_multi_period_window(
+    monkeypatch,
+    tmp_path: Path,
+    capsys,
+) -> None:
+    params_path = _write_params(tmp_path)
+
+    def fake_fetch_market_frame(symbol: str, *, interval: str, start_ms: int, end_ms: int):
+        next_frame = _market_frame_for_cli()
+        next_frame["symbol"] = symbol
+        return next_frame
+
+    monkeypatch.setattr(research_cli, "fetch_market_frame", fake_fetch_market_frame)
+    monkeypatch.setattr(
+        research_cli,
+        "walk_forward_validate_portfolio",
+        lambda frame, **kwargs: _portfolio_validation_summary([1.0], [1]),
+    )
+
+    exit_code = research_cli.main(
+        [
+            "validate-multi-period",
+            "--symbols",
+            "AAA/USDT:USDT",
+            "--params-json",
+            str(params_path),
+            "--period",
+            "2026-01-01:2026-01-02",
+        ]
+    )
+
+    assert exit_code == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["periods"][0]["start"] == "2026-01-01T00:00:00+00:00"
+    assert report["periods"][0]["end"] == "2026-01-02T00:00:00+00:00"
+
+
+def test_research_cli_accepts_offset_aware_multi_period_window(
+    monkeypatch,
+    tmp_path: Path,
+    capsys,
+) -> None:
+    params_path = _write_params(tmp_path)
+
+    def fake_fetch_market_frame(symbol: str, *, interval: str, start_ms: int, end_ms: int):
+        next_frame = _market_frame_for_cli()
+        next_frame["symbol"] = symbol
+        return next_frame
+
+    monkeypatch.setattr(research_cli, "fetch_market_frame", fake_fetch_market_frame)
+    monkeypatch.setattr(
+        research_cli,
+        "walk_forward_validate_portfolio",
+        lambda frame, **kwargs: _portfolio_validation_summary([1.0], [1]),
+    )
+
+    exit_code = research_cli.main(
+        [
+            "validate-multi-period",
+            "--symbols",
+            "AAA/USDT:USDT",
+            "--params-json",
+            str(params_path),
+            "--period",
+            "2026-01-01T08:00:00+08:00:2026-01-02T08:00:00+08:00",
+        ]
+    )
+
+    assert exit_code == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["periods"][0]["start"] == "2026-01-01T00:00:00+00:00"
+    assert report["periods"][0]["end"] == "2026-01-02T00:00:00+00:00"
+
+
 def test_research_cli_rejects_unknown_symbol_specific_params(
     tmp_path: Path,
     capsys,

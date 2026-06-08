@@ -50,6 +50,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             report = _run_validate_portfolio(args)
         elif args.command == "validate-multi-symbol":
             report = _run_validate_multi_symbol(args)
+        elif args.command == "validate-multi-period":
+            report = _run_validate_multi_period(args)
         else:
             _print_error(f"unknown command: {args.command}")
             return 2
@@ -182,6 +184,32 @@ def _run_validate_multi_symbol(args: argparse.Namespace) -> dict[str, Any]:
     if start >= end:
         raise ValueError("start must be before end")
 
+    return _run_validate_multi_symbol_window(args, start=start, end=end)
+
+
+def _run_validate_multi_period(args: argparse.Namespace) -> dict[str, Any]:
+    periods = [_parse_period(value) for value in args.period]
+    period_reports = [
+        _run_validate_multi_symbol_window(args, start=start, end=end)
+        for start, end in periods
+    ]
+    return {
+        "symbols": args.symbols,
+        "interval": args.interval,
+        "period_count": len(period_reports),
+        "params_json": args.params_json,
+        "symbol_params_json": args.symbol_params_json or [],
+        "summary": _summarize_period_reports(period_reports),
+        "periods": period_reports,
+    }
+
+
+def _run_validate_multi_symbol_window(
+    args: argparse.Namespace,
+    *,
+    start: datetime,
+    end: datetime,
+) -> dict[str, Any]:
     default_strategies = [_params_from_json(path) for path in args.params_json]
     symbol_strategies = _symbol_strategies_from_args(
         symbols=args.symbols,
@@ -499,6 +527,92 @@ def _parse_datetime(value: str) -> datetime:
     return parsed.to_pydatetime().astimezone(UTC)
 
 
+def _parse_period(value: str) -> tuple[datetime, datetime]:
+    start_text, end_text = _split_period(value)
+    start = _parse_datetime(start_text)
+    end = _parse_datetime(end_text)
+    if start >= end:
+        raise ValueError("period start must be before period end")
+    return start, end
+
+
+def _split_period(value: str) -> tuple[str, str]:
+    for separator in ("|", ",", "/"):
+        if separator in value:
+            start_text, end_text = value.split(separator, 1)
+            return start_text, end_text
+    valid_colon_splits = _candidate_period_splits(value)
+    if len(valid_colon_splits) == 1:
+        return valid_colon_splits[0]
+    if len(valid_colon_splits) > 1:
+        raise ValueError("ambiguous period; use START|END instead")
+    raise ValueError("period must use START:END, START|END, START,END, or START/END")
+
+
+def _candidate_period_splits(value: str) -> list[tuple[str, str]]:
+    candidates = []
+    for index, character in enumerate(value):
+        if character != ":":
+            continue
+        start_text = value[:index]
+        end_text = value[index + 1 :]
+        if (
+            _looks_like_iso_date_start(end_text)
+            and _is_parseable_datetime(start_text)
+            and _is_parseable_datetime(end_text)
+        ):
+            candidates.append((start_text, end_text))
+    return candidates
+
+
+def _looks_like_iso_date_start(value: str) -> bool:
+    return (
+        len(value) >= 10
+        and value[0:4].isdigit()
+        and value[4] == "-"
+        and value[5:7].isdigit()
+        and value[7] == "-"
+        and value[8:10].isdigit()
+    )
+
+
+def _is_parseable_datetime(value: str) -> bool:
+    if not value:
+        return False
+    try:
+        _parse_datetime(value)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def _summarize_period_reports(period_reports: list[dict[str, Any]]) -> dict[str, Any]:
+    returns = [float(report["walk_forward"]["total_return_pct"]) for report in period_reports]
+    fold_count = sum(int(report["walk_forward"]["fold_count"]) for report in period_reports)
+    positive_fold_count = sum(
+        int(report["walk_forward"]["positive_fold_count"])
+        for report in period_reports
+    )
+    positive_period_count = len([value for value in returns if value > 0])
+    return {
+        "period_count": len(period_reports),
+        "positive_period_count": positive_period_count,
+        "positive_period_ratio": positive_period_count / len(period_reports)
+        if period_reports
+        else 0.0,
+        "fold_count": fold_count,
+        "positive_fold_count": positive_fold_count,
+        "positive_fold_ratio": positive_fold_count / fold_count if fold_count else 0.0,
+        "total_return_pct": sum(returns),
+        "median_return_pct": _median(returns),
+        "worst_return_pct": min(returns, default=0.0),
+        "trade_count": sum(
+            int(report["walk_forward"]["trade_count"])
+            for report in period_reports
+        ),
+    }
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="lana-research", description="Optimize Lana strategy")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -595,6 +709,29 @@ def _build_parser() -> argparse.ArgumentParser:
     multi.add_argument("--min-symbol-positive-fold-ratio", type=float, default=None)
     multi.add_argument("--min-symbol-trades", type=int, default=None)
     multi.add_argument("--output", default=None)
+
+    multi_period = subparsers.add_parser(
+        "validate-multi-period",
+        help="validate a multi-symbol portfolio across fixed date ranges",
+    )
+    multi_period.add_argument("--symbols", nargs="+", required=True)
+    multi_period.add_argument("--interval", default="15m")
+    multi_period.add_argument("--period", action="append", required=True)
+    multi_period.add_argument("--params-json", nargs="+", required=True)
+    multi_period.add_argument("--symbol-params-json", action="append", default=None)
+    multi_period.add_argument("--window-bars", type=int, default=480)
+    multi_period.add_argument("--step-bars", type=int, default=240)
+    multi_period.add_argument("--initial-equity", type=float, default=10_000)
+    multi_period.add_argument("--max-loss-usdt", type=float, default=200)
+    multi_period.add_argument("--stop-loss-pct", type=float, default=0.03)
+    multi_period.add_argument("--max-notional-usdt", type=float, default=5_000)
+    multi_period.add_argument("--fee-rate", type=float, default=0.0004)
+    multi_period.add_argument("--slippage-pct", type=float, default=0.0005)
+    multi_period.add_argument("--max-subset-size", type=int, default=None)
+    multi_period.add_argument("--min-symbol-total-return-pct", type=float, default=None)
+    multi_period.add_argument("--min-symbol-positive-fold-ratio", type=float, default=None)
+    multi_period.add_argument("--min-symbol-trades", type=int, default=None)
+    multi_period.add_argument("--output", default=None)
     return parser
 
 
