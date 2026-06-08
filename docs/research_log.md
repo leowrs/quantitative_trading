@@ -345,3 +345,37 @@ of its three folds are positive. `XRP + SOL` sacrifices 2.8883 percentage points
 improving the worst fold, so it remains the cleaner robustness candidate. Next step: search for
 period-robust SOL/XRP risk filters or regime gates that reduce the 2026-05-19..2026-05-29 loss
 without merely overfitting the final high-return period.
+
+### Loss-Period Diagnostics
+
+Focused window:
+
+```text
+period=2026-05-19T19:30:00Z..2026-05-29T19:30:00Z
+```
+
+Symbol contribution:
+
+| Symbol | Total Return | Positive Folds | Median Fold | Worst Fold | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| XRP | -0.4071% | 0 / 3 | 0.0000% | -0.4071% | 1 |
+| SOL | -0.8856% | 1 / 3 | -0.1903% | -0.7357% | 7 |
+| ETH | -1.1993% | 0 / 3 | -0.3025% | -0.5943% | 3 |
+| XRP + SOL + ETH | -2.4921% | 0 / 3 | -0.9610% | -1.0382% | 11 |
+
+Trade-level note: all 11 trades in this window exited by `time_exit`; none hit stop loss or take
+profit. This points to weak post-signal continuation rather than catastrophic downside risk.
+
+Quick parameter sensitivity, evaluated across the same three fixed periods:
+
+| Variant | Total Return | Positive Periods | Positive Folds | Worst Period | Notes |
+| --- | ---: | ---: | ---: | ---: | --- |
+| baseline | 28.8551% | 2 / 3 | 5 / 9 | -2.4921% | current candidate |
+| long take-profit 5% | 30.2549% | 2 / 3 | 5 / 9 | -2.4921% | improves return, does not fix weak period |
+| long max-hold 48 bars | 26.6379% | 2 / 3 | 5 / 9 | -1.4435% | improves worst period, sacrifices return |
+| long max-hold 16 bars | 24.3016% | 2 / 3 | 6 / 9 | -1.5050% | improves positive folds, sacrifices return |
+
+Interpretation: no simple hold/TP/OI/volume threshold variant tested so far produced positive returns
+in all three periods. The next implementable optimization should therefore be a more explicit regime
+or continuation-quality gate, then validated against the same fixed-period harness before promoting
+new params. Do not replace the current candidate with the quick variants yet.
