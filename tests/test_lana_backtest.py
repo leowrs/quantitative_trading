@@ -115,6 +115,29 @@ def test_optimize_strategy_can_limit_combination_count() -> None:
     assert len(results) == 4
 
 
+def test_optimize_strategy_can_filter_unstable_train_results() -> None:
+    frame = _make_trending_frame(length=80)
+
+    results = optimize_strategy(
+        frame,
+        base_params=StrategyParams(),
+        param_grid={
+            "momentum_window": [2, 4],
+            "oi_window": [2],
+            "take_profit_pct": [0.03],
+        },
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+        split_ratio=0.6,
+        min_train_return_pct=0.01,
+        min_train_trades=1,
+    )
+
+    assert results
+    assert all(result.train.return_pct >= 0.01 for result in results)
+    assert all(result.train.trade_count >= 1 for result in results)
+
+
 def _make_trending_frame(length: int = 18) -> pd.DataFrame:
     index = pd.date_range("2026-01-01", periods=length, freq="15min", tz="UTC")
     close = [100 + i * 1.5 for i in range(length)]

@@ -98,6 +98,9 @@ def _run_optimize(args: argparse.Namespace) -> dict[str, Any]:
         config=config,
         split_ratio=args.split_ratio,
         max_combinations=args.max_combinations,
+        min_train_return_pct=args.min_train_return_pct,
+        min_train_trades=args.min_train_trades,
+        min_test_trades=args.min_test_trades,
     )
     top = results[: args.top]
     return {
@@ -111,6 +114,11 @@ def _run_optimize(args: argparse.Namespace) -> dict[str, Any]:
             _count_combinations(grid),
             args.max_combinations or _count_combinations(grid),
         ),
+        "filters": {
+            "min_train_return_pct": args.min_train_return_pct,
+            "min_train_trades": args.min_train_trades,
+            "min_test_trades": args.min_test_trades,
+        },
         "ranking_metric": "test.return_pct desc, then max_drawdown_pct/trade_count/win_rate",
         "stable_profit_candidate": _is_stable_candidate(top[0]) if top else False,
         "top": [result.to_summary() for result in top],
@@ -176,6 +184,9 @@ def _build_parser() -> argparse.ArgumentParser:
     optimize.add_argument("--min-bars", type=int, default=200)
     optimize.add_argument("--grid-json", default=None)
     optimize.add_argument("--max-combinations", type=int, default=None)
+    optimize.add_argument("--min-train-return-pct", type=float, default=None)
+    optimize.add_argument("--min-train-trades", type=int, default=None)
+    optimize.add_argument("--min-test-trades", type=int, default=None)
     optimize.add_argument("--top", type=int, default=10)
     optimize.add_argument("--output", default=None)
     return parser

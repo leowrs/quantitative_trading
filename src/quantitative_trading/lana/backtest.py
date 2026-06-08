@@ -188,6 +188,9 @@ def optimize_strategy(
     config: BacktestConfig,
     split_ratio: float = 0.7,
     max_combinations: int | None = None,
+    min_train_return_pct: float | None = None,
+    min_train_trades: int | None = None,
+    min_test_trades: int | None = None,
 ) -> list[OptimizationResult]:
     """Grid-search params and rank primarily by test return."""
 
@@ -211,7 +214,14 @@ def optimize_strategy(
         params = replace(base_params, **overrides)
         train = run_backtest(train_frame, params=params, risk=risk, config=config)
         test = run_backtest(test_frame, params=params, risk=risk, config=config)
-        results.append(OptimizationResult(params=params, train=train, test=test))
+        result = OptimizationResult(params=params, train=train, test=test)
+        if _passes_stability_filters(
+            result,
+            min_train_return_pct=min_train_return_pct,
+            min_train_trades=min_train_trades,
+            min_test_trades=min_test_trades,
+        ):
+            results.append(result)
 
     return sorted(
         results,
@@ -346,3 +356,19 @@ def _grid_overrides(param_grid: dict[str, list[Any]]) -> list[dict[str, Any]]:
     keys = list(param_grid)
     values = [param_grid[key] for key in keys]
     return [dict(zip(keys, combo, strict=True)) for combo in product(*values)]
+
+
+def _passes_stability_filters(
+    result: OptimizationResult,
+    *,
+    min_train_return_pct: float | None,
+    min_train_trades: int | None,
+    min_test_trades: int | None,
+) -> bool:
+    if min_train_return_pct is not None and result.train.return_pct < min_train_return_pct:
+        return False
+    if min_train_trades is not None and result.train.trade_count < min_train_trades:
+        return False
+    if min_test_trades is not None and result.test.trade_count < min_test_trades:
+        return False
+    return True
