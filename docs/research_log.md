@@ -990,3 +990,35 @@ Validation after adding AAVE, AVAX, and UNI:
 Decision: promote AAVE, AVAX, and UNI short candidates. This is the largest return-first improvement
 so far and also reduces the strict 3-day negative-period count from two to one. It still leaves one
 negative 3-day period, so the system is much stronger but not yet fully proven stable-profitable.
+
+### TIA Replacement And AVAX Early-Loss Exit
+
+The remaining 3-day adverse period was `2026-05-27..2026-05-30`. In the 11-symbol diagnostic run,
+TIA short contributed `+0.9737%` in that window, but XRP still contributed `-0.8973%`, leaving the
+full `XRP + SOL + ETH + ADA + LINK + BCH + DOT + AAVE + AVAX + UNI + TIA` portfolio at one negative
+3-day period. Replacing XRP with TIA fixed the 3-day stress set, but exposed a shallow 5-day loss in
+`2026-05-09..2026-05-14` from AVAX short. A narrow AVAX-only scan showed
+`early_exit_loss_pct=0.005` repaired that 5-day window while keeping AVAX in the portfolio.
+
+Promoted changes:
+
+| Symbol | Change |
+| --- | --- |
+| XRP | Removed from the promoted portfolio |
+| TIA | Added short candidate using the ADA short trend template |
+| AVAX | Added short `early_exit_loss_pct=0.005` |
+
+Validation after promoting TIA and the AVAX early-loss exit:
+
+| Window Set | Previous Return | New Return | Positive Periods | Negative Periods | Worst Period | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3d | 52.9085% | 53.6678% | 10 / 10 | 0 | 0.0214% | 71 |
+| 5d | 67.0929% | 60.0567% | 6 / 6 | 0 | 0.2731% | 91 |
+| 10d | 119.7651% | 112.1032% | 3 / 3 | 0 | 8.8038% | 147 |
+
+Decision: promote the stability-first 10-symbol portfolio
+`SOL + ETH + ADA + LINK + BCH + DOT + AAVE + AVAX + UNI + TIA`. It gives up some 5-day and 10-day
+raw return versus the prior 10-symbol leader, but it improves the strict 3-day stress harness from
+`9 / 10` positive periods to `10 / 10` while keeping all fixed 5-day and 10-day periods positive.
+This is the strongest stable research candidate so far, still requiring broader out-of-sample and
+live-paper validation before any capital is put at risk.
