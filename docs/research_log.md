@@ -500,3 +500,71 @@ positive, positive folds improve to 7 / 9, worst fold improves sharply, and tota
 to the return leader. The middle period is only barely positive, so the result still needs more
 out-of-sample evidence as new Binance OI history becomes available before calling the strategy
 stable.
+
+### Five-Day Stress Validation
+
+The stable breakout portfolio was revalidated across six fixed 5-day periods to check whether the
+10-day positive-period result survives a narrower stress window.
+
+Command:
+
+```powershell
+lana-research validate-multi-period `
+  --symbols XRP/USDT:USDT SOL/USDT:USDT ETH/USDT:USDT `
+  --interval 15m `
+  --period "2026-05-09T19:30:00Z:2026-05-14T19:30:00Z" `
+  --period "2026-05-14T19:30:00Z:2026-05-19T19:30:00Z" `
+  --period "2026-05-19T19:30:00Z:2026-05-24T19:30:00Z" `
+  --period "2026-05-24T19:30:00Z:2026-05-29T19:30:00Z" `
+  --period "2026-05-29T19:30:00Z:2026-06-03T19:30:00Z" `
+  --period "2026-06-03T19:30:00Z:2026-06-08T19:30:00Z" `
+  --params-json examples\xrp_candidate_trend_filtered.json examples\xrp_candidate_short_trend.json `
+  --symbol-params-json XRP/USDT:USDT=examples\xrp_candidate_long_breakout.json,examples\xrp_candidate_short_trend.json `
+  --symbol-params-json SOL/USDT:USDT=examples\sol_candidate_long_hold48.json,examples\sol_candidate_short_trend.json `
+  --symbol-params-json ETH/USDT:USDT=examples\eth_candidate_long_breakout.json,examples\xrp_candidate_short_trend.json `
+  --window-bars 480 --step-bars 240 `
+  --max-subset-size 3
+```
+
+Overall result:
+
+| Metric | Value |
+| --- | ---: |
+| Total Return | 18.6868% |
+| Positive Periods | 5 / 6 |
+| Zero-Trade Periods | 1 |
+| Nonzero Periods | 5 |
+| Positive Nonzero Period Ratio | 100.0000% |
+| Positive Folds | 5 / 6 |
+| Median Period Return | 1.1021% |
+| Worst Period Return | 0.0000% |
+| Trades | 20 |
+
+Period breakdown:
+
+| Period | Total Return | Positive Folds | Median Fold | Worst Fold | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2026-05-09..2026-05-14 | 2.0491% | 1 / 1 | 2.0491% | 2.0491% | 4 |
+| 2026-05-14..2026-05-19 | 0.0000% | 0 / 1 | 0.0000% | 0.0000% | 0 |
+| 2026-05-19..2026-05-24 | 0.1552% | 1 / 1 | 0.1552% | 0.1552% | 2 |
+| 2026-05-24..2026-05-29 | 0.0404% | 1 / 1 | 0.0404% | 0.0404% | 2 |
+| 2026-05-29..2026-06-03 | 5.1090% | 1 / 1 | 5.1090% | 5.1090% | 5 |
+| 2026-06-03..2026-06-08 | 11.3332% | 1 / 1 | 11.3332% | 11.3332% | 7 |
+
+Subset ranking:
+
+| Symbols | Total Return | Positive Periods | Positive Folds | Median Period | Worst Period | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| XRP + SOL + ETH | 18.6868% | 5 / 6 | 5 / 6 | 1.1021% | 0.0000% | 20 |
+| XRP + SOL | 16.7500% | 5 / 6 | 5 / 6 | 1.1021% | 0.0000% | 19 |
+| SOL + ETH | 14.8499% | 5 / 6 | 5 / 6 | 0.3935% | 0.0000% | 16 |
+| SOL | 12.9131% | 5 / 6 | 5 / 6 | 0.3935% | 0.0000% | 15 |
+| XRP + ETH | 5.7737% | 3 / 6 | 3 / 6 | 0.2432% | 0.0000% | 5 |
+| XRP | 3.8369% | 3 / 6 | 3 / 6 | 0.2432% | 0.0000% | 4 |
+| ETH | 1.9368% | 1 / 6 | 1 / 6 | 0.0000% | 0.0000% | 1 |
+
+Interpretation: the 5-day stress check supports the stable breakout portfolio more than the earlier
+single split: all 5 periods with trades were positive and total return remains strong. However, one
+full 5-day period produced no trades, so the `0.0000%` worst period is inactivity rather than a
+profitable window. This is stronger evidence, not final stable-profit proof; the conclusion is still
+limited by the roughly 30-day Binance public OI history window.
