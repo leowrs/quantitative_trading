@@ -200,6 +200,7 @@ def _run_validate_multi_period(args: argparse.Namespace) -> dict[str, Any]:
         "params_json": args.params_json,
         "symbol_params_json": args.symbol_params_json or [],
         "summary": _summarize_period_reports(period_reports),
+        "subset_rankings": _summarize_period_subset_rankings(period_reports),
         "periods": period_reports,
     }
 
@@ -492,6 +493,7 @@ def _rank_symbol_subsets(
                     "symbols": [report["symbol"] for report in subset],
                     "total_return_pct": combined["total_return_pct"],
                     "positive_fold_count": combined["positive_fold_count"],
+                    "fold_count": combined["fold_count"],
                     "positive_fold_ratio": combined["positive_fold_ratio"],
                     "median_return_pct": combined["median_return_pct"],
                     "worst_return_pct": combined["worst_return_pct"],
@@ -611,6 +613,93 @@ def _summarize_period_reports(period_reports: list[dict[str, Any]]) -> dict[str,
             for report in period_reports
         ),
     }
+
+
+def _summarize_period_subset_rankings(
+    period_reports: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    summaries: dict[tuple[str, ...], dict[str, Any]] = {}
+    period_count = len(period_reports)
+    total_fold_count = sum(int(report["walk_forward"]["fold_count"]) for report in period_reports)
+    for report in period_reports:
+        for ranking in report["subset_rankings"]:
+            symbols = tuple(ranking["symbols"])
+            summary = summaries.setdefault(
+                symbols,
+                {
+                    "symbols": list(symbols),
+                    "period_count": period_count,
+                    "observed_period_count": 0,
+                    "positive_period_count": 0,
+                    "fold_count": total_fold_count,
+                    "observed_fold_count": 0,
+                    "total_return_pct": 0.0,
+                    "period_returns": [],
+                    "positive_fold_count": 0,
+                    "trade_count": 0,
+                    "worst_return_pct": None,
+                },
+            )
+            total_return_pct = float(ranking["total_return_pct"])
+            worst_return_pct = float(ranking["worst_return_pct"])
+            summary["observed_period_count"] += 1
+            summary["positive_period_count"] += 1 if total_return_pct > 0 else 0
+            summary["total_return_pct"] += total_return_pct
+            summary["period_returns"].append(total_return_pct)
+            summary["positive_fold_count"] += int(ranking["positive_fold_count"])
+            summary["observed_fold_count"] += int(ranking["fold_count"])
+            summary["trade_count"] += int(ranking["trade_count"])
+            if summary["worst_return_pct"] is None:
+                summary["worst_return_pct"] = worst_return_pct
+            else:
+                summary["worst_return_pct"] = min(summary["worst_return_pct"], worst_return_pct)
+
+    rankings = []
+    for summary in summaries.values():
+        missing_period_count = period_count - int(summary["observed_period_count"])
+        period_returns = [
+            *summary["period_returns"],
+            *([0.0] * missing_period_count),
+        ]
+        observed_fold_count = int(summary["observed_fold_count"])
+        missing_fold_count = total_fold_count - observed_fold_count
+        worst_return_pct = summary["worst_return_pct"]
+        if missing_period_count:
+            worst_return_pct = min(worst_return_pct or 0.0, 0.0)
+        rankings.append(
+            {
+                "symbols": summary["symbols"],
+                "period_count": period_count,
+                "observed_period_count": summary["observed_period_count"],
+                "missing_period_count": missing_period_count,
+                "positive_period_count": summary["positive_period_count"],
+                "positive_period_ratio": summary["positive_period_count"] / period_count
+                if period_count
+                else 0.0,
+                "total_return_pct": summary["total_return_pct"],
+                "median_return_pct": _median(period_returns),
+                "worst_return_pct": worst_return_pct or 0.0,
+                "positive_fold_count": summary["positive_fold_count"],
+                "fold_count": total_fold_count,
+                "observed_fold_count": observed_fold_count,
+                "missing_fold_count": missing_fold_count,
+                "positive_fold_ratio": summary["positive_fold_count"] / total_fold_count
+                if total_fold_count
+                else 0.0,
+                "trade_count": summary["trade_count"],
+            }
+        )
+    return sorted(
+        rankings,
+        key=lambda item: (
+            item["total_return_pct"],
+            item["positive_period_ratio"],
+            item["positive_fold_ratio"],
+            item["median_return_pct"],
+            item["worst_return_pct"],
+        ),
+        reverse=True,
+    )
 
 
 def _build_parser() -> argparse.ArgumentParser:

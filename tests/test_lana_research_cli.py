@@ -339,6 +339,83 @@ def test_research_cli_returns_multi_period_validation(
     assert report["summary"]["fold_count"] == 4
     assert report["summary"]["total_return_pct"] == 5.0
     assert report["periods"][0]["walk_forward"]["total_return_pct"] == 2.5
+    assert report["subset_rankings"][0]["symbols"] == ["AAA/USDT:USDT"]
+    assert report["subset_rankings"][0]["period_count"] == 2
+    assert report["subset_rankings"][0]["positive_period_count"] == 2
+    assert report["subset_rankings"][0]["total_return_pct"] == 6.0
+    assert report["subset_rankings"][0]["positive_fold_count"] == 4
+    assert report["subset_rankings"][0]["fold_count"] == 4
+    assert report["subset_rankings"][1]["symbols"] == ["AAA/USDT:USDT", "BBB/USDT:USDT"]
+    assert report["subset_rankings"][1]["total_return_pct"] == 5.0
+
+
+def test_research_cli_counts_missing_multi_period_subsets(
+    monkeypatch,
+    tmp_path: Path,
+    capsys,
+) -> None:
+    params_path = _write_params(tmp_path)
+    first_period_start_ms = int(pd.Timestamp("2026-01-01T00:00:00Z").timestamp() * 1000)
+
+    def fake_fetch_market_frame(symbol: str, *, interval: str, start_ms: int, end_ms: int):
+        next_frame = _market_frame_for_cli()
+        next_frame["symbol"] = symbol
+        next_frame["period_start_ms"] = start_ms
+        return next_frame
+
+    def fake_walk_forward_validate_portfolio(frame, **kwargs):
+        symbol = str(frame["symbol"].iloc[0])
+        period_start_ms = int(frame["period_start_ms"].iloc[0])
+        if symbol == "BBB/USDT:USDT" and period_start_ms == first_period_start_ms:
+            return _portfolio_validation_summary([-2.0, -1.0], [1, 1])
+        if symbol == "BBB/USDT:USDT":
+            return _portfolio_validation_summary([3.0, 3.0], [1, 1])
+        return _portfolio_validation_summary([1.0, 1.0], [1, 1])
+
+    monkeypatch.setattr(research_cli, "fetch_market_frame", fake_fetch_market_frame)
+    monkeypatch.setattr(
+        research_cli,
+        "walk_forward_validate_portfolio",
+        fake_walk_forward_validate_portfolio,
+    )
+
+    exit_code = research_cli.main(
+        [
+            "validate-multi-period",
+            "--symbols",
+            "AAA/USDT:USDT",
+            "BBB/USDT:USDT",
+            "--params-json",
+            str(params_path),
+            "--period",
+            "2026-01-01T00:00:00Z:2026-01-02T00:00:00Z",
+            "--period",
+            "2026-01-02T00:00:00Z:2026-01-03T00:00:00Z",
+            "--window-bars",
+            "30",
+            "--step-bars",
+            "15",
+            "--min-symbol-total-return-pct",
+            "0",
+        ]
+    )
+
+    assert exit_code == 0
+    report = json.loads(capsys.readouterr().out)
+    rankings = {tuple(item["symbols"]): item for item in report["subset_rankings"]}
+
+    bbb = rankings[("BBB/USDT:USDT",)]
+    assert bbb["period_count"] == 2
+    assert bbb["observed_period_count"] == 1
+    assert bbb["missing_period_count"] == 1
+    assert bbb["positive_period_count"] == 1
+    assert bbb["positive_period_ratio"] == 0.5
+    assert bbb["fold_count"] == 4
+    assert bbb["observed_fold_count"] == 2
+    assert bbb["missing_fold_count"] == 2
+    assert bbb["positive_fold_ratio"] == 0.5
+    assert bbb["median_return_pct"] == 3.0
+    assert bbb["worst_return_pct"] == 0.0
 
 
 def test_research_cli_rejects_invalid_multi_period_window(tmp_path: Path, capsys) -> None:
