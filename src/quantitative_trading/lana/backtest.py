@@ -25,6 +25,7 @@ class StrategyParams:
     min_price_change_pct: float = 1.5
     max_price_change_pct: float = 12.0
     min_volatility_pct: float = 0.8
+    max_recent_volatility_pct: float | None = None
     min_oi_change_pct: float = 3.0
     min_volume_ratio: float = 1.2
     max_hold_bars: int = 32
@@ -392,11 +393,20 @@ def _build_entry_signals(data: pd.DataFrame, params: StrategyParams) -> pd.Serie
         (directional_change >= params.min_price_change_pct)
         & (directional_change <= params.max_price_change_pct)
         & (volatility >= params.min_volatility_pct)
+        & _recent_volatility_filter(volatility, params)
         & (volume_ratio >= params.min_volume_ratio)
         & (oi_change >= params.min_oi_change_pct)
         & _trend_filter(data, params)
         & _breakout_filter(data, params)
     ).fillna(False)
+
+
+def _recent_volatility_filter(volatility: pd.Series, params: StrategyParams) -> pd.Series:
+    if params.max_recent_volatility_pct is None:
+        return pd.Series(True, index=volatility.index)
+    if params.max_recent_volatility_pct < 0:
+        raise ValueError("max_recent_volatility_pct must be non-negative")
+    return volatility <= params.max_recent_volatility_pct
 
 
 def _trend_filter(data: pd.DataFrame, params: StrategyParams) -> pd.Series:

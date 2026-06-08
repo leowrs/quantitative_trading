@@ -304,6 +304,38 @@ def test_run_backtest_can_require_long_breakout_confirmation() -> None:
     assert filtered.trade_count == 0
 
 
+def test_run_backtest_can_filter_overheated_recent_volatility() -> None:
+    frame = _make_trending_frame()
+    common = {
+        "momentum_window": 2,
+        "volatility_window": 2,
+        "volume_window": 2,
+        "oi_window": 2,
+        "min_price_change_pct": 1.0,
+        "max_price_change_pct": 15.0,
+        "min_volatility_pct": 0.1,
+        "min_oi_change_pct": 1.0,
+        "min_volume_ratio": 1.0,
+        "max_hold_bars": 5,
+    }
+
+    unfiltered = run_backtest(
+        frame,
+        params=StrategyParams(**common),
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+    )
+    filtered = run_backtest(
+        frame,
+        params=StrategyParams(**common, max_recent_volatility_pct=2.0),
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+    )
+
+    assert unfiltered.trade_count > 0
+    assert filtered.trade_count == 0
+
+
 def test_run_backtest_allows_confirmed_long_breakout() -> None:
     frame = _make_trending_frame(length=30)
 
@@ -379,6 +411,18 @@ def test_run_backtest_rejects_negative_min_breakout_pct() -> None:
         run_backtest(
             frame,
             params=StrategyParams(breakout_window=3, min_breakout_pct=-0.1),
+            risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+            config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+        )
+
+
+def test_run_backtest_rejects_negative_max_recent_volatility_pct() -> None:
+    frame = _make_trending_frame(length=30)
+
+    with pytest.raises(ValueError, match="max_recent_volatility_pct must be non-negative"):
+        run_backtest(
+            frame,
+            params=StrategyParams(max_recent_volatility_pct=-0.1),
             risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
             config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
         )

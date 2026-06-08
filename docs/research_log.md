@@ -847,3 +847,23 @@ not justify replacing the current leader. It does reveal a useful tradeoff candi
 versus the full portfolio, but its worst fixed period is shallower by about 0.5523 percentage points.
 This is a better diagnostic lens for the next regime-gate test than another isolated symbol
 threshold tweak.
+
+### Recent-Volatility Ceiling Gate
+
+A reusable signal-quality gate was added as `max_recent_volatility_pct`. It caps the same rolling
+high-low volatility series used by `min_volatility_pct`, so strategies can avoid entries after
+overheated short-term candles while keeping the default behavior unchanged when the field is absent.
+
+The gate was scanned on the same 7-symbol, ten-period 3-day stress harness. Variants were applied to
+all shorts or to every strategy with limits from `1.2%` to `5.0%`.
+
+| Variant | Scope | 3d Return | Positive Periods | Negative Periods | Worst Period | Trades | Decision |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| baseline | none | 28.2021% | 8 / 10 | 2 | -1.5549% | 42 | keep |
+| max recent volatility 1.2% | shorts | 23.7982% | 8 / 10 | 2 | -1.5549% | 39 | reject, lower return |
+| max recent volatility 1.5% to 5.0% | shorts/all | 28.2021% | 8 / 10 | 2 | -1.5549% | 42 | no change |
+
+Decision: keep the `max_recent_volatility_pct` capability for future grid searches, but do not add it
+to the current promoted parameter files. It does not repair the `2026-05-24..2026-05-30` risk pocket,
+and the only active limit tested sacrifices primary return without improving negative-period count or
+worst-period loss.
