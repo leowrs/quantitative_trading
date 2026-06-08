@@ -917,3 +917,31 @@ Decision: promote `early_exit_loss_pct=0.02` for the long-side XRP, SOL, and ETH
 This is a return-first improvement across the strict 3-day and wider 10-day checks, with no 5-day
 regression. It still does not solve the two negative 3-day periods, so the strategy is improved but
 not yet proven stable-profitable.
+
+### SOL/ADA/BCH Short Exit Tuning
+
+The remaining 3-day loss pockets were dominated by short-side time exits in DOT/LINK and BCH/ADA,
+plus smaller XRP/SOL long losses. A small scan changed only short-side exit parameters around the
+current candidates. The best cross-window result was not a global short change, but applying
+`take_profit_pct=0.04` and `max_hold_bars=64` to SOL, ADA, and BCH shorts.
+
+Promoted changes:
+
+| Symbol | Previous TP | Previous Hold | New TP | New Hold |
+| --- | ---: | ---: | ---: | ---: |
+| SOL short | 0.06 | 64 | 0.04 | 64 |
+| ADA short | 0.09 | 64 | 0.04 | 64 |
+| BCH short | 0.06 | 48 | 0.04 | 64 |
+
+Validation after promoting the files:
+
+| Window Set | Prior Return | New Return | Positive Periods | Negative Periods | Worst Period | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3d | 28.6936% | 31.1274% | 8 / 10 | 2 | -1.3143% | 46 |
+| 5d | 41.2222% | 44.6451% | 6 / 6 | 0 | 1.7029% | 51 |
+| 10d | 74.7004% | 74.7503% | 3 / 3 | 0 | 2.2152% | 79 |
+
+Decision: promote the SOL/ADA/BCH short exit tuning. It improves the primary return metric across
+3-day, 5-day, and 10-day validation, improves the strict 3-day worst period versus the long early-loss
+baseline, and keeps 5-day/10-day fixed periods all positive. The 3-day harness still has two negative
+periods, so this is a stronger candidate, not final proof of stable profitability.

@@ -9,7 +9,7 @@
   "min_oi_change_pct": 0.8,
   "min_volume_ratio": 1.0,
   "max_hold_bars": 64,
-  "take_profit_pct": 0.06,
+  "take_profit_pct": 0.04,
   "side": "short",
   "trend_window": 96,
   "require_trend_up": false,
