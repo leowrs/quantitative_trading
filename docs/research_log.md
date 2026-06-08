@@ -646,3 +646,22 @@ window, and the 10-day fixed-period validation is the strongest evidence so far.
 validation still has one losing period, so this is not final stable-profit proof. Keep this expanded
 portfolio as the current return leader and next test target; the next iteration should try to reduce
 the 2026-05-14..2026-05-19 loss without sacrificing the large later-period contribution.
+
+### ADA Short OI-Threshold Variant
+
+The 5-day losing period in the expanded portfolio came from one ADA short trade during
+`2026-05-14..2026-05-19`; XRP, SOL, ETH, and LINK had no trades in that window. Several ADA short
+variants were tested against the same 5-day and 10-day validation harness.
+
+| ADA Variant | 5d Return | 5d Positive Periods | 5d Zero-Trade Periods | 5d Worst Period | 10d Return | 10d Worst Period | 10d Trades |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| baseline OI >= 0.8 | 26.8803% | 5 / 6 | 0 | -0.3433% | 50.2607% | 3.1284% | 52 |
+| OI >= 1.2 | 27.8369% | 5 / 6 | 0 | -0.3433% | 54.0514% | 2.1246% | 51 |
+| price change >= 1.2 | 25.9759% | 5 / 6 | 1 | 0.0000% | 49.3563% | 3.4717% | 48 |
+| breakout >= 0.5% | 25.4164% | 5 / 6 | 1 | 0.0000% | 46.8218% | 1.9495% | 48 |
+
+Decision: promote the ADA `min_oi_change_pct=1.2` variant because the objective prioritizes total
+return, and it improves both 5-day and 10-day total return while keeping zero-trade periods at zero.
+It does not eliminate the small 5-day losing period, so the stability caveat remains. The `price
+change >= 1.2` variant is a useful robustness fallback because it removes the losing 5-day period,
+but it sacrifices return and reintroduces one 5-day zero-trade period.

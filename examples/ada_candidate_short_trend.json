@@ -6,7 +6,7 @@
   "min_price_change_pct": 0.8,
   "max_price_change_pct": 6.0,
   "min_volatility_pct": 0.2,
-  "min_oi_change_pct": 0.8,
+  "min_oi_change_pct": 1.2,
   "min_volume_ratio": 1.0,
   "max_hold_bars": 64,
   "take_profit_pct": 0.09,
