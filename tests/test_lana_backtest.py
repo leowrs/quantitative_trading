@@ -272,6 +272,40 @@ def test_run_backtest_can_filter_against_downtrend_regime() -> None:
     assert filtered.trade_count == 0
 
 
+def test_run_backtest_can_require_minimum_trend_distance() -> None:
+    frame = _make_shallow_uptrend_frame()
+    common = {
+        "momentum_window": 2,
+        "volatility_window": 2,
+        "volume_window": 2,
+        "oi_window": 2,
+        "min_price_change_pct": 0.2,
+        "max_price_change_pct": 15.0,
+        "min_volatility_pct": 0.1,
+        "min_oi_change_pct": 1.0,
+        "min_volume_ratio": 1.0,
+        "trend_window": 8,
+        "require_trend_up": True,
+        "max_hold_bars": 5,
+    }
+
+    loose = run_backtest(
+        frame,
+        params=StrategyParams(**common, min_trend_distance_pct=0.1),
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+    )
+    strict = run_backtest(
+        frame,
+        params=StrategyParams(**common, min_trend_distance_pct=5.0),
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+    )
+
+    assert loose.trade_count > 0
+    assert strict.trade_count == 0
+
+
 def test_run_backtest_can_require_long_breakout_confirmation() -> None:
     frame = _make_failed_bounce_frame()
     common = {
@@ -416,6 +450,22 @@ def test_run_backtest_rejects_negative_min_breakout_pct() -> None:
         )
 
 
+def test_run_backtest_rejects_negative_min_trend_distance_pct() -> None:
+    frame = _make_trending_frame(length=30)
+
+    with pytest.raises(ValueError, match="min_trend_distance_pct must be non-negative"):
+        run_backtest(
+            frame,
+            params=StrategyParams(
+                trend_window=4,
+                require_trend_up=True,
+                min_trend_distance_pct=-0.1,
+            ),
+            risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+            config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+        )
+
+
 def test_run_backtest_rejects_negative_max_recent_volatility_pct() -> None:
     frame = _make_trending_frame(length=30)
 
@@ -486,6 +536,24 @@ def _make_downtrend_with_bounce_frame(length: int = 24) -> pd.DataFrame:
             "symbol": "SYNTH/USDT",
             "open": close,
             "high": [price * 1.03 for price in close],
+            "low": [price * 0.99 for price in close],
+            "close": close,
+            "volume": [1000 + i * 25 for i in range(length)],
+            "quote_volume": [100_000 + i * 5_000 for i in range(length)],
+            "open_interest_value": [1_000_000 + i * 20_000 for i in range(length)],
+        },
+        index=index,
+    )
+
+
+def _make_shallow_uptrend_frame(length: int = 30) -> pd.DataFrame:
+    index = pd.date_range("2026-01-01", periods=length, freq="15min", tz="UTC")
+    close = [100 + i * 0.35 for i in range(length)]
+    return pd.DataFrame(
+        {
+            "symbol": "SYNTH/USDT",
+            "open": close,
+            "high": [price * 1.01 for price in close],
             "low": [price * 0.99 for price in close],
             "close": close,
             "volume": [1000 + i * 25 for i in range(length)],

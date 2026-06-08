@@ -34,6 +34,7 @@ class StrategyParams:
     trend_window: int | None = None
     require_trend_up: bool = False
     require_trend_down: bool = False
+    min_trend_distance_pct: float = 0.0
     breakout_window: int | None = None
     min_breakout_pct: float = 0.0
 
@@ -414,9 +415,20 @@ def _trend_filter(data: pd.DataFrame, params: StrategyParams) -> pd.Series:
         return pd.Series(True, index=data.index)
     if params.trend_window is None or params.trend_window <= 1:
         raise ValueError("trend_window must be greater than 1 when trend filters are enabled")
+    if params.min_trend_distance_pct < 0:
+        raise ValueError("min_trend_distance_pct must be non-negative")
     moving_average = data["close"].rolling(params.trend_window).mean()
-    trend_up = (data["close"] > moving_average) & (moving_average.diff() > 0)
-    trend_down = (data["close"] < moving_average) & (moving_average.diff() < 0)
+    distance_pct = (data["close"] - moving_average) / moving_average * 100
+    trend_up = (
+        (data["close"] > moving_average)
+        & (moving_average.diff() > 0)
+        & (distance_pct >= params.min_trend_distance_pct)
+    )
+    trend_down = (
+        (data["close"] < moving_average)
+        & (moving_average.diff() < 0)
+        & ((-distance_pct) >= params.min_trend_distance_pct)
+    )
     if params.require_trend_up and params.require_trend_down:
         return trend_up | trend_down
     if params.require_trend_up:

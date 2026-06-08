@@ -867,3 +867,29 @@ Decision: keep the `max_recent_volatility_pct` capability for future grid search
 to the current promoted parameter files. It does not repair the `2026-05-24..2026-05-30` risk pocket,
 and the only active limit tested sacrifices primary return without improving negative-period count or
 worst-period loss.
+
+### Trend-Distance Gate
+
+Trade diagnostics on the 3-day stress run showed losing trades were often closer to the 96-bar trend
+moving average than winners. Losing trades had median directional MA distance of about `1.5634%`,
+while winning trades had median distance of about `2.5775%`.
+
+A reusable `min_trend_distance_pct` gate was added to trend-filtered strategies. For longs, the close
+must be at least that far above the trend MA; for shorts, at least that far below it. The default is
+`0.0`, so existing parameter files keep their previous behavior.
+
+Short-side scan results:
+
+| Window Set | Variant | Total Return | Positive Periods | Negative Periods | Worst Period | Trades | Decision |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 3d | baseline | 28.2021% | 8 / 10 | 2 | -1.5549% | 42 | keep |
+| 3d | short min trend distance 2.0% | 22.0767% | 8 / 10 | 1 | -0.7572% | 31 | stress fallback only |
+| 5d | baseline | 41.2222% | 6 / 6 | 0 | 1.0289% | 48 | keep |
+| 5d | short min trend distance 2.0% | 27.5143% | 5 / 6 | 1 | -0.5858% | 34 | reject for primary |
+| 10d | baseline | 74.2088% | 3 / 3 | 0 | 2.2152% | 73 | keep |
+| 10d | short min trend distance 2.0% | 51.7040% | 3 / 3 | 0 | 2.4002% | 52 | lower return |
+
+Decision: keep `min_trend_distance_pct` as a research/grid parameter, but do not add it to the
+promoted 7-symbol strategy. It reduces the strict 3-day worst loss and negative-period count, but it
+violates the primary objective on wider 5-day and 10-day windows by giving up too much return and
+introducing a 5-day negative period.
