@@ -26,6 +26,8 @@ class StrategyParams:
     min_volume_ratio: float = 1.2
     max_hold_bars: int = 32
     take_profit_pct: float | None = None
+    trend_window: int | None = None
+    require_trend_up: bool = False
 
 
 @dataclass(frozen=True)
@@ -308,7 +310,17 @@ def _build_entry_signals(data: pd.DataFrame, params: StrategyParams) -> pd.Serie
         & (volatility >= params.min_volatility_pct)
         & (volume_ratio >= params.min_volume_ratio)
         & (oi_change >= params.min_oi_change_pct)
+        & _trend_filter(data, params)
     ).fillna(False)
+
+
+def _trend_filter(data: pd.DataFrame, params: StrategyParams) -> pd.Series:
+    if not params.require_trend_up:
+        return pd.Series(True, index=data.index)
+    if params.trend_window is None or params.trend_window <= 1:
+        raise ValueError("trend_window must be greater than 1 when require_trend_up is enabled")
+    moving_average = data["close"].rolling(params.trend_window).mean()
+    return (data["close"] > moving_average) & (moving_average.diff() > 0)
 
 
 def _position_quantity(entry_price: float, risk: RiskConfig) -> float:
