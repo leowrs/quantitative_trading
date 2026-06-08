@@ -963,3 +963,30 @@ Decision: promote XRP long `early_exit_loss_pct=0.01`. This is a small return-fi
 does not harm the 5-day/10-day fixed-period stability, but it makes the strict 3-day worst period
 deeper. Because return is the primary objective, the tradeoff is acceptable for the current research
 candidate, but the 3-day negative periods still need further work before calling the strategy stable.
+
+### AAVE/AVAX/UNI Expansion
+
+The next expansion scan reused existing templates instead of building new symbol-specific logic from
+scratch. AAVE used the current ADA short template; AVAX and UNI used the current SOL short template.
+Single-symbol additions were first checked on the same 3-day, 5-day, and 10-day fixed windows, then
+the best candidates were tested together as a 10-symbol portfolio.
+
+Promoted additions:
+
+| Symbol | Template |
+| --- | --- |
+| AAVE short | ADA short trend template |
+| AVAX short | SOL short trend template |
+| UNI short | SOL short trend template |
+
+Validation after adding AAVE, AVAX, and UNI:
+
+| Window Set | Previous Return | New Return | Positive Periods | Negative Periods | Worst Period | Trades |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3d | 31.1857% | 52.9085% | 9 / 10 | 1 | -1.6592% | 66 |
+| 5d | 44.6451% | 67.0929% | 6 / 6 | 0 | 1.2299% | 81 |
+| 10d | 75.1535% | 119.7651% | 3 / 3 | 0 | 6.6735% | 133 |
+
+Decision: promote AAVE, AVAX, and UNI short candidates. This is the largest return-first improvement
+so far and also reduces the strict 3-day negative-period count from two to one. It still leaves one
+negative 3-day period, so the system is much stronger but not yet fully proven stable-profitable.
