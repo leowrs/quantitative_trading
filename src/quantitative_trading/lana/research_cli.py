@@ -590,17 +590,25 @@ def _is_parseable_datetime(value: str) -> bool:
 
 def _summarize_period_reports(period_reports: list[dict[str, Any]]) -> dict[str, Any]:
     returns = [float(report["walk_forward"]["total_return_pct"]) for report in period_reports]
+    trade_counts = [int(report["walk_forward"]["trade_count"]) for report in period_reports]
     fold_count = sum(int(report["walk_forward"]["fold_count"]) for report in period_reports)
     positive_fold_count = sum(
         int(report["walk_forward"]["positive_fold_count"])
         for report in period_reports
     )
     positive_period_count = len([value for value in returns if value > 0])
+    zero_trade_period_count = len([count for count in trade_counts if count == 0])
+    nonzero_period_count = len(period_reports) - zero_trade_period_count
     return {
         "period_count": len(period_reports),
         "positive_period_count": positive_period_count,
         "positive_period_ratio": positive_period_count / len(period_reports)
         if period_reports
+        else 0.0,
+        "zero_trade_period_count": zero_trade_period_count,
+        "nonzero_period_count": nonzero_period_count,
+        "positive_nonzero_period_ratio": positive_period_count / nonzero_period_count
+        if nonzero_period_count
         else 0.0,
         "fold_count": fold_count,
         "positive_fold_count": positive_fold_count,
@@ -608,10 +616,7 @@ def _summarize_period_reports(period_reports: list[dict[str, Any]]) -> dict[str,
         "total_return_pct": sum(returns),
         "median_return_pct": _median(returns),
         "worst_return_pct": min(returns, default=0.0),
-        "trade_count": sum(
-            int(report["walk_forward"]["trade_count"])
-            for report in period_reports
-        ),
+        "trade_count": sum(trade_counts),
     }
 
 

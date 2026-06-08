@@ -336,6 +336,9 @@ def test_research_cli_returns_multi_period_validation(
     assert report["period_count"] == 2
     assert report["summary"]["period_count"] == 2
     assert report["summary"]["positive_period_count"] == 2
+    assert report["summary"]["zero_trade_period_count"] == 0
+    assert report["summary"]["nonzero_period_count"] == 2
+    assert report["summary"]["positive_nonzero_period_ratio"] == 1.0
     assert report["summary"]["fold_count"] == 4
     assert report["summary"]["total_return_pct"] == 5.0
     assert report["periods"][0]["walk_forward"]["total_return_pct"] == 2.5
@@ -416,6 +419,59 @@ def test_research_cli_counts_missing_multi_period_subsets(
     assert bbb["positive_fold_ratio"] == 0.5
     assert bbb["median_return_pct"] == 3.0
     assert bbb["worst_return_pct"] == 0.0
+
+
+def test_research_cli_reports_zero_trade_multi_periods(
+    monkeypatch,
+    tmp_path: Path,
+    capsys,
+) -> None:
+    params_path = _write_params(tmp_path)
+    first_period_start_ms = int(pd.Timestamp("2026-01-01T00:00:00Z").timestamp() * 1000)
+
+    def fake_fetch_market_frame(symbol: str, *, interval: str, start_ms: int, end_ms: int):
+        next_frame = _market_frame_for_cli()
+        next_frame["period_start_ms"] = start_ms
+        return next_frame
+
+    def fake_walk_forward_validate_portfolio(frame, **kwargs):
+        period_start_ms = int(frame["period_start_ms"].iloc[0])
+        if period_start_ms == first_period_start_ms:
+            return _portfolio_validation_summary([0.0], [0])
+        return _portfolio_validation_summary([1.0], [1])
+
+    monkeypatch.setattr(research_cli, "fetch_market_frame", fake_fetch_market_frame)
+    monkeypatch.setattr(
+        research_cli,
+        "walk_forward_validate_portfolio",
+        fake_walk_forward_validate_portfolio,
+    )
+
+    exit_code = research_cli.main(
+        [
+            "validate-multi-period",
+            "--symbols",
+            "AAA/USDT:USDT",
+            "--params-json",
+            str(params_path),
+            "--period",
+            "2026-01-01T00:00:00Z:2026-01-02T00:00:00Z",
+            "--period",
+            "2026-01-02T00:00:00Z:2026-01-03T00:00:00Z",
+            "--window-bars",
+            "30",
+            "--step-bars",
+            "15",
+        ]
+    )
+
+    assert exit_code == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["summary"]["period_count"] == 2
+    assert report["summary"]["positive_period_count"] == 1
+    assert report["summary"]["zero_trade_period_count"] == 1
+    assert report["summary"]["nonzero_period_count"] == 1
+    assert report["summary"]["positive_nonzero_period_ratio"] == 1.0
 
 
 def test_research_cli_rejects_invalid_multi_period_window(tmp_path: Path, capsys) -> None:
