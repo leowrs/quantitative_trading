@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -22,10 +24,18 @@ class BinanceFuturesMarketDataClient:
         base_url: str = "https://fapi.binance.com",
         fetch_json: Callable[[str], list] | None = None,
         sleep_seconds: float = 0.15,
+        max_retries: int = 2,
+        retry_backoff_seconds: float = 0.5,
     ) -> None:
+        if max_retries < 0:
+            raise ValueError("max_retries must be non-negative")
+        if retry_backoff_seconds < 0:
+            raise ValueError("retry_backoff_seconds must be non-negative")
         self._base_url = base_url.rstrip("/")
         self._fetch_json = fetch_json or _default_fetch_json
         self._sleep_seconds = sleep_seconds
+        self._max_retries = max_retries
+        self._retry_backoff_seconds = retry_backoff_seconds
 
     def fetch_klines(
         self,
@@ -45,7 +55,7 @@ class BinanceFuturesMarketDataClient:
                 "limit": limit,
             }
         )
-        return self._fetch_json(f"{self._base_url}/fapi/v1/klines?{query}")
+        return self._fetch_with_retries(f"{self._base_url}/fapi/v1/klines?{query}")
 
     def fetch_open_interest_history(
         self,
@@ -65,7 +75,30 @@ class BinanceFuturesMarketDataClient:
                 "limit": limit,
             }
         )
-        return self._fetch_json(f"{self._base_url}/futures/data/openInterestHist?{query}")
+        return self._fetch_with_retries(
+            f"{self._base_url}/futures/data/openInterestHist?{query}"
+        )
+
+    def _fetch_with_retries(self, url: str) -> list:
+        for attempt in range(self._max_retries + 1):
+            try:
+                return self._fetch_json(url)
+            except urllib.error.HTTPError as exc:
+                if exc.code not in {408, 429} and exc.code < 500:
+                    raise
+                if attempt >= self._max_retries:
+                    raise
+                self._sleep_before_retry(attempt)
+            except (OSError, TimeoutError, http.client.IncompleteRead):
+                if attempt >= self._max_retries:
+                    raise
+                self._sleep_before_retry(attempt)
+        raise AssertionError("retry loop exhausted without returning or raising")
+
+    def _sleep_before_retry(self, attempt: int) -> None:
+        delay = self._retry_backoff_seconds * (2**attempt)
+        if delay > 0:
+            time.sleep(delay)
 
     def throttle(self) -> None:
         if self._sleep_seconds > 0:
@@ -106,8 +139,8 @@ def fetch_market_frame(
     kline_frame = parse_klines(symbol, klines)
     oi_frame = parse_open_interest_history(oi_rows)
     merged = kline_frame.join(oi_frame, how="left")
-    merged["open_interest_value"] = merged["open_interest_value"].ffill().bfill()
-    merged["open_interest"] = merged["open_interest"].ffill().bfill()
+    merged["open_interest_value"] = merged["open_interest_value"].ffill()
+    merged["open_interest"] = merged["open_interest"].ffill()
     return merged.dropna(subset=["open_interest_value"])
 
 
@@ -196,11 +229,32 @@ def parse_klines(symbol: str, payload: list[list[object]]) -> pd.DataFrame:
     if frame.empty:
         return _empty_market_frame()
     frame.index = pd.to_datetime(frame["open_time"], unit="ms", utc=True)
-    numeric_columns = ["open", "high", "low", "close", "volume", "quote_volume"]
+    numeric_columns = [
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "quote_volume",
+        "trade_count",
+        "taker_buy_quote_volume",
+    ]
     for column in numeric_columns:
         frame[column] = pd.to_numeric(frame[column], errors="raise")
     frame["symbol"] = normalize_symbol(symbol)
-    return frame[["symbol", "open", "high", "low", "close", "volume", "quote_volume"]]
+    return frame[
+        [
+            "symbol",
+            "open",
+            "high",
+            "low",
+            "close",
+            "volume",
+            "quote_volume",
+            "trade_count",
+            "taker_buy_quote_volume",
+        ]
+    ]
 
 
 def parse_open_interest_history(payload: list[dict[str, str]]) -> pd.DataFrame:
@@ -262,5 +316,7 @@ def _empty_market_frame() -> pd.DataFrame:
             "close",
             "volume",
             "quote_volume",
+            "trade_count",
+            "taker_buy_quote_volume",
         ]
     )

@@ -404,6 +404,114 @@ def test_run_backtest_can_filter_overheated_recent_volatility() -> None:
     assert filtered.trade_count == 0
 
 
+def test_run_backtest_can_filter_choppy_directional_momentum() -> None:
+    frame = _make_choppy_upward_frame()
+    common = {
+        "momentum_window": 4,
+        "volatility_window": 2,
+        "volume_window": 2,
+        "oi_window": 2,
+        "min_price_change_pct": 1.0,
+        "max_price_change_pct": 20.0,
+        "min_volatility_pct": 0.1,
+        "min_oi_change_pct": 1.0,
+        "min_volume_ratio": 1.0,
+        "max_hold_bars": 3,
+    }
+
+    unfiltered = run_backtest(
+        frame,
+        params=StrategyParams(**common),
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+    )
+    filtered = run_backtest(
+        frame,
+        params=StrategyParams(**common, min_directional_efficiency=0.6),
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+    )
+
+    assert unfiltered.trade_count > 0
+    assert filtered.trade_count == 0
+
+
+def test_run_backtest_can_require_directional_taker_flow() -> None:
+    frame = _make_trending_frame()
+    frame["taker_buy_quote_volume"] = frame["quote_volume"] * 0.2
+    common = {
+        "momentum_window": 2,
+        "volatility_window": 2,
+        "volume_window": 2,
+        "oi_window": 2,
+        "min_price_change_pct": 1.0,
+        "max_price_change_pct": 15.0,
+        "min_volatility_pct": 0.1,
+        "min_oi_change_pct": 1.0,
+        "min_volume_ratio": 1.0,
+        "max_hold_bars": 5,
+    }
+
+    unfiltered = run_backtest(
+        frame,
+        params=StrategyParams(**common),
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+    )
+    filtered = run_backtest(
+        frame,
+        params=StrategyParams(
+            **common,
+            taker_flow_window=2,
+            min_directional_taker_imbalance=0.1,
+        ),
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+    )
+
+    assert unfiltered.trade_count > 0
+    assert filtered.trade_count == 0
+
+
+def test_run_backtest_accepts_sell_imbalance_for_short_signal() -> None:
+    frame = _make_short_trending_frame()
+    frame["taker_buy_quote_volume"] = frame["quote_volume"] * 0.2
+
+    result = run_backtest(
+        frame,
+        params=StrategyParams(
+            side="short",
+            momentum_window=2,
+            volatility_window=2,
+            volume_window=2,
+            oi_window=2,
+            min_price_change_pct=1.0,
+            max_price_change_pct=20.0,
+            min_volatility_pct=0.1,
+            min_oi_change_pct=1.0,
+            min_volume_ratio=1.0,
+            taker_flow_window=2,
+            min_directional_taker_imbalance=0.1,
+            max_hold_bars=5,
+        ),
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+    )
+
+    assert result.trade_count > 0
+    assert result.return_pct > 0
+
+
+def test_run_backtest_requires_taker_data_when_flow_filter_is_enabled() -> None:
+    with pytest.raises(ValueError, match="taker_buy_quote_volume"):
+        run_backtest(
+            _make_trending_frame(),
+            params=StrategyParams(taker_flow_window=4),
+            risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+            config=BacktestConfig(initial_equity=10_000),
+        )
+
+
 def test_run_backtest_allows_confirmed_long_breakout() -> None:
     frame = _make_trending_frame(length=30)
 
@@ -524,6 +632,45 @@ def test_run_backtest_rejects_negative_max_recent_volatility_pct() -> None:
         )
 
 
+@pytest.mark.parametrize("threshold", [-0.1, 1.1])
+def test_run_backtest_rejects_invalid_directional_efficiency(threshold: float) -> None:
+    frame = _make_trending_frame(length=30)
+
+    with pytest.raises(ValueError, match="min_directional_efficiency must be between 0 and 1"):
+        run_backtest(
+            frame,
+            params=StrategyParams(min_directional_efficiency=threshold),
+            risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+            config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.0),
+        )
+
+
+@pytest.mark.parametrize(
+    ("window", "threshold", "message"),
+    [
+        (0, 0.1, "taker_flow_window must be positive"),
+        (2, -0.1, "min_directional_taker_imbalance must be between 0 and 1"),
+        (2, 1.1, "min_directional_taker_imbalance must be between 0 and 1"),
+    ],
+)
+def test_run_backtest_rejects_invalid_taker_flow_params(
+    window: int, threshold: float, message: str
+) -> None:
+    frame = _make_trending_frame()
+    frame["taker_buy_quote_volume"] = frame["quote_volume"] * 0.6
+
+    with pytest.raises(ValueError, match=message):
+        run_backtest(
+            frame,
+            params=StrategyParams(
+                taker_flow_window=window,
+                min_directional_taker_imbalance=threshold,
+            ),
+            risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+            config=BacktestConfig(initial_equity=10_000),
+        )
+
+
 def test_run_backtest_supports_short_side_in_downtrend() -> None:
     frame = _make_short_trending_frame()
 
@@ -551,6 +698,32 @@ def test_run_backtest_supports_short_side_in_downtrend() -> None:
     assert result.trade_count >= 1
     assert result.return_pct > 0
     assert result.trades[0].side == "short"
+
+
+def test_run_backtest_applies_adverse_slippage_to_short_entry() -> None:
+    frame = _make_short_trending_frame()
+    result = run_backtest(
+        frame,
+        params=StrategyParams(
+            side="short",
+            momentum_window=2,
+            volatility_window=2,
+            volume_window=2,
+            oi_window=2,
+            min_price_change_pct=1.0,
+            max_price_change_pct=20.0,
+            min_volatility_pct=0.1,
+            min_oi_change_pct=1.0,
+            min_volume_ratio=1.0,
+            max_hold_bars=5,
+        ),
+        risk=RiskConfig(max_loss_usdt=100, stop_loss_pct=0.03),
+        config=BacktestConfig(initial_equity=10_000, fee_rate=0.0, slippage_pct=0.01),
+    )
+
+    first_trade = result.trades[0]
+    raw_entry_open = float(frame.loc[first_trade.entry_time, "open"])
+    assert first_trade.entry_price == pytest.approx(raw_entry_open * 0.99)
 
 
 def _make_trending_frame(length: int = 18) -> pd.DataFrame:
@@ -665,6 +838,24 @@ def _make_short_trending_frame(length: int = 18) -> pd.DataFrame:
             "open": close,
             "high": [price * 1.01 for price in close],
             "low": [price * 0.97 for price in close],
+            "close": close,
+            "volume": [1000 + i * 25 for i in range(length)],
+            "quote_volume": [100_000 + i * 5_000 for i in range(length)],
+            "open_interest_value": [1_000_000 + i * 20_000 for i in range(length)],
+        },
+        index=index,
+    )
+
+
+def _make_choppy_upward_frame(length: int = 24) -> pd.DataFrame:
+    index = pd.date_range("2026-01-01", periods=length, freq="15min", tz="UTC")
+    close = [100 + (i // 2) * 2 + (3 if i % 2 else 0) for i in range(length)]
+    return pd.DataFrame(
+        {
+            "symbol": "SYNTH/USDT",
+            "open": close,
+            "high": [price * 1.02 for price in close],
+            "low": [price * 0.98 for price in close],
             "close": close,
             "volume": [1000 + i * 25 for i in range(length)],
             "quote_volume": [100_000 + i * 5_000 for i in range(length)],

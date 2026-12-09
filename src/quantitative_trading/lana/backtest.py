@@ -28,6 +28,9 @@ class StrategyParams:
     max_recent_volatility_pct: float | None = None
     min_oi_change_pct: float = 3.0
     min_volume_ratio: float = 1.2
+    min_directional_efficiency: float | None = None
+    taker_flow_window: int | None = None
+    min_directional_taker_imbalance: float = 0.0
     max_hold_bars: int = 32
     take_profit_pct: float | None = None
     early_exit_loss_pct: float | None = None
@@ -146,7 +149,10 @@ def run_backtest(
 
         entry_index = i + 1
         entry_time = index[entry_index]
-        entry_price = float(data["open"].iloc[entry_index]) * (1 + config.slippage_pct)
+        raw_entry_price = float(data["open"].iloc[entry_index])
+        entry_price = raw_entry_price * (
+            1 + config.slippage_pct if params.side == "long" else 1 - config.slippage_pct
+        )
         quantity = _position_quantity(entry_price, risk)
         take_profit_pct = params.take_profit_pct or risk.take_profit_pct
         stop_price, take_profit_price = _exit_prices(
@@ -379,6 +385,10 @@ def _prepare_frame(frame: pd.DataFrame) -> pd.DataFrame:
     data = data.sort_index()
     for column in required.difference({"symbol"}):
         data[column] = pd.to_numeric(data[column], errors="raise")
+    if "taker_buy_quote_volume" in data.columns:
+        data["taker_buy_quote_volume"] = pd.to_numeric(
+            data["taker_buy_quote_volume"], errors="raise"
+        )
     return data
 
 
@@ -402,9 +412,52 @@ def _build_entry_signals(data: pd.DataFrame, params: StrategyParams) -> pd.Serie
         & _recent_volatility_filter(volatility, params)
         & (volume_ratio >= params.min_volume_ratio)
         & (oi_change >= params.min_oi_change_pct)
+        & _directional_efficiency_filter(data, params)
+        & _directional_taker_flow_filter(data, params)
         & _trend_filter(data, params)
         & _breakout_filter(data, params)
     ).fillna(False)
+
+
+def _directional_efficiency_filter(
+    data: pd.DataFrame, params: StrategyParams
+) -> pd.Series:
+    threshold = params.min_directional_efficiency
+    if threshold is None:
+        return pd.Series(True, index=data.index)
+    if not 0 <= threshold <= 1:
+        raise ValueError("min_directional_efficiency must be between 0 and 1")
+
+    close = data["close"]
+    net_change = close - close.shift(params.momentum_window)
+    directional_change = net_change if params.side == "long" else -net_change
+    path_length = close.diff().abs().rolling(params.momentum_window).sum()
+    efficiency = directional_change / path_length.where(path_length > 0)
+    return efficiency >= threshold
+
+
+def _directional_taker_flow_filter(
+    data: pd.DataFrame, params: StrategyParams
+) -> pd.Series:
+    window = params.taker_flow_window
+    if window is None:
+        return pd.Series(True, index=data.index)
+    if window <= 0:
+        raise ValueError("taker_flow_window must be positive")
+    threshold = params.min_directional_taker_imbalance
+    if not 0 <= threshold <= 1:
+        raise ValueError("min_directional_taker_imbalance must be between 0 and 1")
+    if "taker_buy_quote_volume" not in data.columns:
+        raise ValueError(
+            "market frame missing required column for taker flow: "
+            "taker_buy_quote_volume"
+        )
+
+    total_quote = data["quote_volume"].rolling(window).sum()
+    taker_buy_quote = data["taker_buy_quote_volume"].rolling(window).sum()
+    imbalance = (2 * taker_buy_quote - total_quote) / total_quote.where(total_quote > 0)
+    directional_imbalance = imbalance if params.side == "long" else -imbalance
+    return directional_imbalance >= threshold
 
 
 def _recent_volatility_filter(volatility: pd.Series, params: StrategyParams) -> pd.Series:

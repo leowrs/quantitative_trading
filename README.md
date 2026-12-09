@@ -1,8 +1,8 @@
 # Quantitative Trading
 
-A Python workspace for quantitative trading research, strategy development, and verification.
+A modular Python workspace for quantitative research, multi-layer market screening, walk-forward backtesting, and risk planning.
 
-The first implemented module is a Lana-style crypto screening system inspired by the screenshot:
+The core module implements a four-layer crypto market screening and validation pipeline (`lana`):
 
 - Social layer: use external hotness data, such as mentions and ranks from your own source.
 - Price layer: require visible price movement and volatility without chasing overextended moves.

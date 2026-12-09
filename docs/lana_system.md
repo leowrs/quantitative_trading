@@ -84,14 +84,22 @@ lana-research optimize `
   --output reports\btc_15m_lana_optimization.json
 ```
 
-The default ranking is:
+The default parameter-selection ranking is:
 
 ```text
 test.return_pct desc, then max_drawdown_pct, trade_count, win_rate
 ```
 
-The `stable_profit_candidate` flag is deliberately conservative. It requires both train and test
-returns to be positive, at least three sample-out trades, and sample-out drawdown above -15%.
+`stable_profit_candidate` is a validation-screen flag, not a final sample-out claim. It requires
+both train and validation returns to be positive, at least three validation trades, and validation
+drawdown above -15%. Because validation return participates in parameter ranking, a separate frozen
+holdout or forward paper-trading window is still required.
+
+`walk_forward` summaries describe the distribution of fixed-parameter rolling-window results. Use
+`step_bars >= window_bars` when interpreting summed fold returns so market intervals are not counted
+more than once. Multi-strategy and multi-symbol percentages are not shared-capital account returns;
+the current research harness does not yet model portfolio-level cash, margin, concurrent exposure,
+funding, or mark-to-market drawdown.
 
 ## Source References
 

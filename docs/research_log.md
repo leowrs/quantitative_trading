@@ -1022,3 +1022,87 @@ raw return versus the prior 10-symbol leader, but it improves the strict 3-day s
 `9 / 10` positive periods to `10 / 10` while keeping all fixed 5-day and 10-day periods positive.
 This is the strongest stable research candidate so far, still requiring broader out-of-sample and
 live-paper validation before any capital is put at risk.
+
+## 2026-07-15 Fresh OOS Audit And Directional Efficiency Factor
+
+The promoted 10-symbol parameters were frozen and fetched over the newly available Binance OI
+window requested from `2026-06-16T08:00:00Z` through `2026-07-15T08:00:00Z`. The merged data began
+at `2026-06-16T08:15:00Z`. Nine complete non-overlapping `288 / 288` three-day folds were evaluated,
+ending at `2026-07-13T08:00:00Z`; the remaining 192 bars were deliberately not summarized as an
+incomplete fold. The audit first corrected two causal execution errors: short entries now receive
+adverse downward slippage, and missing OI at the start of a frame is no longer filled from a future
+observation.
+
+### Frozen Baseline
+
+| Metric | Value |
+| --- | ---: |
+| Sum of fold returns | 6.2665% |
+| Positive folds | 4 / 9 |
+| Median fold return | -1.0539% |
+| Worst fold return | -1.8663% |
+| Trades | 54 |
+
+The strongest ex-post subset was `ADA + BCH + DOT + AAVE + AVAX + UNI` at 14.1723%, but it was
+selected after observing this window and is therefore not promoted. SOL, ETH, LINK, and TIA were
+negative contributors. The old claim that the 10-symbol portfolio was the strongest stable
+candidate did not survive the fresh window.
+
+These percentages remain research aggregates, not shared-account portfolio returns: each symbol
+and strategy still receives its own initial equity, and the harness does not enforce portfolio-level
+cash, margin, concurrency, or gross-exposure limits.
+
+### Directional Efficiency Gate
+
+A side-aware path-efficiency factor was added as optional `min_directional_efficiency`:
+
+```text
+directional_efficiency = directional net close change / sum(abs(close changes))
+```
+
+The calculation uses only closed bars in `momentum_window`, is bounded to `[0, 1]` for qualifying
+signals, and is disabled by default. A preselected global threshold of `0.40` was tested once on the
+same fresh window.
+
+| Metric | Baseline | Efficiency >= 0.40 |
+| --- | ---: | ---: |
+| Sum of fold returns | 6.2665% | 0.4518% |
+| Positive folds | 4 / 9 | 3 / 9 |
+| Median fold return | -1.0539% | -1.5544% |
+| Worst fold return | -1.8663% | -2.3402% |
+
+Decision: reject the global `0.40` gate and keep the factor optional. It improved SOL's aggregate
+contribution from -3.0430% to -1.0888%, but filtered profitable UNI and AVAX trades and worsened the
+portfolio-level research summary. Do not tune a new threshold on this window. The next factor cycle
+should prioritize point-in-time taker-buy imbalance combined with OI expansion, then reserve a new
+unseen window for confirmation.
+
+### Directional Taker-Flow Gate
+
+Binance kline parsing now retains point-in-time `trade_count` and `taker_buy_quote_volume`. The
+optional side-aware factor is:
+
+```text
+taker_imbalance = (2 * rolling_taker_buy_quote - rolling_quote_volume)
+                  / rolling_quote_volume
+directional_taker_imbalance = taker_imbalance for long, -taker_imbalance for short
+```
+
+A preselected global variant used `taker_flow_window=4` and
+`min_directional_taker_imbalance=0.05`.
+
+| Metric | Baseline | Global taker flow |
+| --- | ---: | ---: |
+| Sum of fold returns | 6.2665% | -7.0178% |
+| Positive folds | 4 / 9 | 2 / 9 |
+| Median fold return | -1.0539% | -1.5066% |
+| Worst fold return | -1.8663% | -3.7012% |
+| Trades | 54 | 37 |
+
+Decision: reject the global gate. A DOT-only diagnostic was the sole clean improvement: DOT return
+rose from 0.0650% to 1.3154%, its worst fold improved from -1.2504% to -0.8233%, and trades fell from
+6 to 5. Holding all other symbols fixed would raise the aggregate research return to 7.5169%, keep
+4 / 9 positive folds, improve the median fold from -1.0539% to -0.1540%, and leave the worst fold at
+-1.8663%. Because this symbol-specific choice was made after observing the window, it is saved only
+as `examples/dot_candidate_short_taker_flow.json` for a future unseen-window test and is not
+promoted into the current portfolio.
